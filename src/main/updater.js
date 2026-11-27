@@ -32,7 +32,7 @@ function materialPath(name) {
 }
 
 function bundledPath(name) {
-    return path.join(__dirname, '../asset', name);
+    return path.join(__dirname, '../../asset', name);
 }
 
 function fileHash(filePath) {

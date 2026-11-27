@@ -1,0 +1,251 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Create release as draft
+        required: false
+        type: boolean
+        default: false
+      prerelease:
+        description: Mark release as pre-release
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  crosscheck:
+    name: Cross-Check Gate (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run cross-check & version/tag verification
+        run: node tests/ci-check.js
+
+  build-windows:
+    name: Windows (.exe, Inno Setup, MSIX)
+    needs: crosscheck
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Setup Python (for Store tile generation)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Pillow
+        run: python -m pip install --upgrade pillow
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ensure Inno Setup 6 is available
+        shell: pwsh
+        run: |
+          $iscc = @(
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build NSIS Setup .exe, Portable .exe & auto-update metadata
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-out | Out-Null
+          npx electron-builder --win nsis portable --x64 --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exes = Get-ChildItem dist\*.exe
+          if ($exes.Count -lt 2) { throw "Expected both NSIS Setup and Portable .exe in dist/" }
+          if (-not (Test-Path dist\latest.yml)) { throw "Expected dist\latest.yml for auto-updater" }
+          Copy-Item dist\*.exe release-out\ -Force
+          Copy-Item dist\latest.yml release-out\ -Force
+          Get-ChildItem dist\*.blockmap -ErrorAction SilentlyContinue | Copy-Item -Destination release-out\ -Force
+
+      - name: Build Inno Setup single-file .exe
+        shell: pwsh
+        run: |
+          npm run dist:inno
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $inno = Get-ChildItem dist\LingoLearn-Phonetics-Setup-*.exe
+          if (-not $inno) { throw "Expected Inno Setup installer in dist/" }
+          Copy-Item dist\LingoLearn-Phonetics-Setup-*.exe release-out\ -Force
+
+      - name: Build Microsoft Store .msix package
+        shell: pwsh
+        run: |
+          npm run dist:msix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $msix = Get-ChildItem dist\LingoLearn-Phonetics-*.msix
+          if (-not $msix) { throw "Expected .msix package in dist/" }
+          Copy-Item dist\LingoLearn-Phonetics-*.msix release-out\ -Force
+
+      - name: List Windows release artifacts
+        shell: pwsh
+        run: Get-ChildItem release-out | Format-Table Name, Length
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: release-out/*
+          if-no-files-found: error
+
+  build-linux:
+    name: Linux (.AppImage, .deb, .tar.gz)
+    needs: crosscheck
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Linux AppImage, deb, and tar.gz
+        run: |
+          mkdir -p release-out
+          npx electron-builder --linux AppImage deb tar.gz --x64 --publish never
+          ls -la dist/
+          cp dist/*.AppImage release-out/
+          cp dist/*.deb release-out/
+          cp dist/*.tar.gz release-out/
+          if [ -f dist/latest-linux.yml ]; then cp dist/latest-linux.yml release-out/; fi
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: release-out/*
+          if-no-files-found: error
+
+  build-macos:
+    name: macOS (.dmg, .zip — universal/arm64+x64)
+    needs: crosscheck
+    runs-on: macos-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build macOS dmg and zip
+        run: |
+          mkdir -p release-out
+          sips -z 512 512 asset/icon.png --out /tmp/mac-icon.png
+          npx electron-builder --mac dmg zip --arm64 --x64 --config.mac.icon=/tmp/mac-icon.png --config.mac.category=public.app-category.education --publish never
+          ls -la dist/
+          cp dist/*.dmg release-out/
+          cp dist/*.zip release-out/
+          if [ -f dist/latest-mac.yml ]; then cp dist/latest-mac.yml release-out/; fi
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifacts
+          path: release-out/*
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-linux, build-macos]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums and resolve release tag
+        id: meta
+        run: |
+          VERSION=$(node -e "console.log(require('./package.json').version)")
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="v${VERSION}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          (cd all-artifacts && sha256sum * > SHA256SUMS.txt)
+          ls -lh all-artifacts
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: LingoLearn Phonetics ${{ steps.meta.outputs.tag }}
+          draft: ${{ inputs.draft == true }}
+          prerelease: ${{ inputs.prerelease == true }}
+          generate_release_notes: true
+          body: |
+            ## LingoLearn Phonetics ${{ steps.meta.outputs.tag }}
+
+            Cross-checked across Windows, Linux, and macOS (`node tests/ci-check.js`).
+
+            ### Downloads
+            - **Windows Installer (NSIS, auto-updating):** `LingoLearn Phonetics Setup ${{ steps.meta.outputs.version }}.exe`
+            - **Windows Installer (Inno Setup):** `LingoLearn-Phonetics-Setup-${{ steps.meta.outputs.version }}.exe`
+            - **Windows Portable:** `LingoLearn Phonetics ${{ steps.meta.outputs.version }}.exe`
+            - **Microsoft Store Package:** `LingoLearn-Phonetics-${{ steps.meta.outputs.version }}.msix`
+            - **Linux:** `.AppImage`, `.deb`, `.tar.gz`
+            - **macOS (Apple Silicon & Intel):** `.dmg`, `.zip`
+            - **Integrity Checksums:** `SHA256SUMS.txt`
+          files: all-artifacts/*

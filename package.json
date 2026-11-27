@@ -2,12 +2,13 @@
   "name": "lingo-learn",
   "version": "2.1.0",
   "description": "LingoLearn - Pronunciation & Dictionary",
-  "main": "src/main.js",
+  "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node scripts/qa-practice-align.js && node scripts/qa-practice-dom.js",
-    "test:align": "node scripts/qa-practice-align.js",
-    "test:dom": "node scripts/qa-practice-dom.js",
+    "ci:check": "node tests/ci-check.js",
+    "test": "node tests/qa-practice-align.js && node tests/qa-practice-dom.js",
+    "test:align": "node tests/qa-practice-align.js",
+    "test:dom": "node tests/qa-practice-dom.js",
     "dist": "electron-builder",
     "dist:inno": "node scripts/build-inno.js",
     "dist:msix": "node scripts/build-msix.js",
@@ -76,9 +77,9 @@
       "package.json"
     ],
     "asarUnpack": [
-      "src/windows-asr.ps1",
-      "src/capture-selection.ps1",
-      "src/selection-watch.ps1",
+      "src/native/windows-asr.ps1",
+      "src/native/capture-selection.ps1",
+      "src/native/selection-watch.ps1",
       "node_modules/@huggingface/transformers/**",
       "node_modules/onnxruntime-web/**"
     ],

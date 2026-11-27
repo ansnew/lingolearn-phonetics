@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const file = path.join(__dirname, '..', 'src', 'practice.js');
+const file = path.join(__dirname, '..', 'src', 'renderer', 'practice.js');
 let source = fs.readFileSync(file, 'utf8');
 
 // Cut the file at the first side-effecting statement (the onPracticeSpeech

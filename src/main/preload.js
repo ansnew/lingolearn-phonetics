@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('electronAPI', {
     getSettings: () => ipcRenderer.invoke('get-settings'),
     setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
+    onSettingsChanged: (callback) => ipcRenderer.on('settings-changed', (_event, value) => callback(value)),
     getIpaDict: () => ipcRenderer.invoke('get-ipa-dict'),
     getBanglaDict: () => ipcRenderer.invoke('get-bangla-dict'),
     getPracticeLessons: () => ipcRenderer.invoke('get-practice-lessons'),

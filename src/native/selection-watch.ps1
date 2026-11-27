@@ -1,8 +1,9 @@
-# LingoLearn Lens - persistent selection watcher.
+﻿# LingoLearn Lens - persistent selection watcher.
 #
-# Installs a low-level mouse hook (WH_MOUSE_LL) and detects selection gestures:
-#   - left-button drag (movement >= 6px) = typical text selection
-#   - left-button double-click = word selection
+# Installs a low-level mouse hook (WH_MOUSE_LL) and detects Ctrl+selection gestures:
+#   - Ctrl + left-button drag (movement >= 4px) = text / paragraph selection
+#   - Ctrl + left-button double-click = word selection
+#   - Ctrl + left-button triple-click = paragraph selection
 # On a gesture a dedicated worker thread performs an invisible capture:
 # remembers the clipboard text, clears it, sends Ctrl+C to the foreground app,
 # waits up to ~700ms for new text, restores the clipboard, and emits ONE
@@ -42,8 +43,11 @@ public static class LLWatch
     private const int WM_LBUTTONDOWN = 0x0201;
     private const int WM_LBUTTONUP = 0x0202;
     private const int WM_LBUTTONDBLCLK = 0x0203;
+    private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     private const uint KEYEVENTF_KEYUP = 0x0002;
     private const byte VK_CONTROL = 0x11;
+    private const byte VK_LCONTROL = 0xA2;
+    private const byte VK_RCONTROL = 0xA3;
     private const byte VK_C = 0x43;
     private const uint CF_UNICODETEXT = 13;
     private const uint GMEM_MOVEABLE = 0x0002;
@@ -77,6 +81,8 @@ public static class LLWatch
     private static extern bool GetCursorPos(out POINT lpPoint);
     [DllImport("user32.dll")]
     private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
     [DllImport("user32.dll")]
     private static extern uint GetDoubleClickTime();
     [DllImport("user32.dll")]
@@ -116,9 +122,18 @@ public static class LLWatch
 
     private static POINT downPt;
     private static bool downFlag = false;
+    private static bool downWithCtrl = false;
     private static uint lastUpTick = 0;
     private static POINT lastUpPt;
     private static bool lastUpValid = false;
+    private static int clickCount = 0;
+
+    private static bool IsCtrlDown()
+    {
+        return (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0
+            || (GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0
+            || (GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0;
+    }
 
     // Latest cursor position seen by the hook. Updated on every mouse move so
     // the copy path can anchor the popup where the user actually was, instead
@@ -321,11 +336,14 @@ public static class LLWatch
                 else if (msg == WM_LBUTTONDOWN)
                 {
                     downFlag = !PointInOwnWindow(data.pt);
+                    downWithCtrl = downFlag && IsCtrlDown();
                     downPt = data.pt;
                     if (watchClicks) EnqueueDismiss(data.pt.X, data.pt.Y);
                 }
                 else if (msg == WM_LBUTTONUP)
                 {
+                    bool ctrlActive = downWithCtrl || IsCtrlDown();
+                    downWithCtrl = false;
                     bool dragGesture = false;
                     if (downFlag)
                     {
@@ -336,42 +354,47 @@ public static class LLWatch
                         // too strict and missed short/quick selections.
                         if (dx * dx + dy * dy >= 16)
                         {
-                            Log("gesture drag " + data.pt.X + "," + data.pt.Y);
-                            if (busy) EnqueueLatest(data.pt.X, data.pt.Y);
-                            else Enqueue(data.pt.X, data.pt.Y);
                             dragGesture = true;
+                            lastUpValid = false;
+                            clickCount = 0;
+                            if (ctrlActive)
+                            {
+                                Log("gesture ctrl+drag " + data.pt.X + "," + data.pt.Y);
+                                if (busy) EnqueueLatest(data.pt.X, data.pt.Y);
+                                else Enqueue(data.pt.X, data.pt.Y);
+                            }
                         }
                     }
 
                     // WH_MOUSE_LL never receives WM_LBUTTONDBLCLK (it is
                     // synthesized per-window after the raw events), so
-                    // double-clicks are detected here: two ups close together
-                    // in time and position.
+                    // double- and triple-clicks are detected here: consecutive
+                    // ups close together in time and position while Ctrl is held.
                     if (!dragGesture)
                     {
                         uint dtime = GetDoubleClickTime();
                         int cx = GetSystemMetrics(36);
                         int cy = GetSystemMetrics(37);
                         uint delta = (uint)(data.time - lastUpTick);
-                        bool isDbl = lastUpValid
+                        bool sameSpot = lastUpValid
                             && delta <= dtime
                             && Math.Abs(data.pt.X - lastUpPt.X) <= cx
                             && Math.Abs(data.pt.Y - lastUpPt.Y) <= cy;
-                        if (isDbl)
+                        clickCount = sameSpot ? (clickCount + 1) : 1;
+                        lastUpValid = true;
+                        lastUpTick = data.time;
+                        lastUpPt = data.pt;
+
+                        if ((clickCount == 2 || clickCount == 3) && ctrlActive && !PointInOwnWindow(data.pt))
                         {
-                            lastUpValid = false;
-                            if (!PointInOwnWindow(data.pt))
-                            {
-                                Log("gesture dblclk " + data.pt.X + "," + data.pt.Y);
-                                if (busy) EnqueueLatest(data.pt.X, data.pt.Y);
-                                else Enqueue(data.pt.X, data.pt.Y);
-                            }
+                            Log("gesture ctrl+" + (clickCount == 2 ? "dblclk " : "tplclk ") + data.pt.X + "," + data.pt.Y);
+                            if (busy) EnqueueLatest(data.pt.X, data.pt.Y);
+                            else Enqueue(data.pt.X, data.pt.Y);
                         }
-                        else
+                        if (clickCount >= 3)
                         {
-                            lastUpValid = true;
-                            lastUpTick = data.time;
-                            lastUpPt = data.pt;
+                            clickCount = 0;
+                            lastUpValid = false;
                         }
                     }
                 }
@@ -507,11 +530,16 @@ public static class LLWatch
     private static void SendCopy()
     {
         Thread.Sleep(60); // let the app finish processing the mouse-up
-        keybd_event(VK_CONTROL, 0, 0, UIntPtr.Zero);
-        keybd_event(VK_C, 0, 0, UIntPtr.Zero);
+        bool lCtrl = (GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0;
+        bool rCtrl = (GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0;
+        byte ctrlVk = (lCtrl && !rCtrl) ? VK_RCONTROL : VK_LCONTROL;
+        uint extFlag = (lCtrl && !rCtrl) ? KEYEVENTF_EXTENDEDKEY : 0;
+
+        keybd_event(ctrlVk, 0x1D, extFlag, UIntPtr.Zero);
+        keybd_event(VK_C, 0x2E, 0, UIntPtr.Zero);
         Thread.Sleep(35);
-        keybd_event(VK_C, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
-        keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+        keybd_event(VK_C, 0x2E, KEYEVENTF_KEYUP, UIntPtr.Zero);
+        keybd_event(ctrlVk, 0x1D, extFlag | KEYEVENTF_KEYUP, UIntPtr.Zero);
     }
 
     private static string GetClipboardText()

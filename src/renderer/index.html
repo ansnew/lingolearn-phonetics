@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LingoLearn Phonetics</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+    <nav class="app-menubar" id="app-menubar">
+        <div class="menubar-left">
+            <div class="menu-root">
+                <button type="button" class="menu-btn" data-menu="file">File</button>
+                <div class="menu-panel" data-panel="file">
+                    <button type="button" data-action="clear">Clear <span>Ctrl+K</span></button>
+                    <button type="button" data-action="practice">Practice</button>
+                    <hr>
+                    <button type="button" data-action="settings">Settings… <span>Ctrl+,</span></button>
+                    <hr>
+                    <button type="button" data-action="exit">Exit</button>
+                </div>
+            </div>
+            <div class="menu-root">
+                <button type="button" class="menu-btn" data-menu="view">View</button>
+                <div class="menu-panel" data-panel="view">
+                    <button type="button" data-action="zoomIn">Zoom In <span>Ctrl++</span></button>
+                    <button type="button" data-action="zoomOut">Zoom Out <span>Ctrl+-</span></button>
+                    <button type="button" data-action="zoomReset">Actual Size <span>Ctrl+0</span></button>
+                    <hr>
+                    <button type="button" data-action="fullscreen">Full Screen <span>F11</span></button>
+                </div>
+            </div>
+            <div class="menu-root">
+                <button type="button" class="menu-btn" data-menu="help">Help</button>
+                <div class="menu-panel" data-panel="help">
+                    <button type="button" data-action="updates">Check for Updates</button>
+                    <hr>
+                    <button type="button" data-action="privacy">Privacy Policy</button>
+                    <button type="button" data-action="issue">Report Issue</button>
+                </div>
+            </div>
+            <div class="menu-root">
+                <button type="button" class="menu-btn" data-action="about">About</button>
+            </div>
+        </div>
+        <div class="menubar-right">
+            <span id="menubar-lens-pill" class="menubar-pill" title="Hold Ctrl and select text anywhere to translate &amp; speak">
+                <span class="pill-dot"></span>
+                <span>Ctrl+Select</span>
+            </span>
+            <button id="btn-theme" class="menubar-icon-btn" type="button" title="Theme: Auto (click to switch)" aria-label="Cycle color theme">
+                <svg class="icon-theme-sun" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+                </svg>
+                <svg class="icon-theme-moon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                </svg>
+            </button>
+        </div>
+    </nav>
+
+    <div class="app-container">
+        <header class="hero-header">
+            <div class="hero-brand">
+                <img src="../../asset/logo.png" alt="LingoLearn Phonetics" class="logo-img">
+            </div>
+            <div class="toolbar">
+                <button id="btn-practice" class="btn-toolbar-pill" type="button" title="Open English Speaking Practice">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+                    </svg>
+                    <span>Practice</span>
+                </button>
+                <button id="btn-settings" class="btn-toolbar-pill" type="button" title="Settings (Ctrl+,)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="12" cy="12" r="3"></circle>
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                    </svg>
+                    <span>Settings</span>
+                </button>
+            </div>
+        </header>
+
+        <main class="workspace">
+            <div id="update-banner" class="update-banner" hidden>
+                <span id="update-banner-text">Checking for updates…</span>
+                <div class="update-banner-actions">
+                    <button id="update-banner-action" class="update-banner-action" type="button" hidden>Restart</button>
+                    <button id="update-banner-close" class="update-banner-close" type="button" aria-label="Dismiss">&times;</button>
+                </div>
+            </div>
+
+            <section class="lookup-card">
+                <div class="lookup-head">
+                    <div>
+                        <h1>Pronunciation &amp; Lookup</h1>
+                        <p class="subtitle">Type any English word or phrase for IPA, Bangla meaning &amp; speech</p>
+                    </div>
+                </div>
+                <div class="input-section">
+                    <div class="input-wrapper">
+                        <span class="input-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <circle cx="11" cy="11" r="7"></circle>
+                                <path d="M21 21l-4.35-4.35"></path>
+                            </svg>
+                        </span>
+                        <input type="text" id="text-input" placeholder="Type an English word or phrase…" autofocus>
+                        <button id="btn-clear" class="btn-clear" type="button" title="Clear (Ctrl+K)" aria-label="Clear input">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M18 6L6 18M6 6l12 12"></path>
+                            </svg>
+                        </button>
+                    </div>
+                    <div class="button-group">
+                        <button id="btn-speak" class="btn-speak" type="button">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                            </svg>
+                            <span id="btn-speak-label">Speak</span>
+                        </button>
+                        <button id="btn-stop" class="btn-stop" type="button" style="display: none;">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <rect x="6" y="6" width="12" height="12" rx="2"></rect>
+                            </svg>
+                            <span>Stop</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="results-grid">
+                <div class="result-panel ipa-container">
+                    <div class="panel-head">
+                        <span class="ipa-label">IPA Phonetics</span>
+                        <button id="btn-copy-ipa" class="btn-copy" type="button" title="Copy IPA">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                            </svg>
+                            <span>Copy</span>
+                        </button>
+                    </div>
+                    <div id="ipa-display" class="ipa-text" data-placeholder="/fəˈnɛtɪks/"></div>
+                </div>
+                <div class="result-panel bangla-container">
+                    <div class="panel-head">
+                        <span class="ipa-label">Bangla Meaning</span>
+                        <button id="btn-copy-bangla" class="btn-copy" type="button" title="Copy Bangla">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                            </svg>
+                            <span>Copy</span>
+                        </button>
+                    </div>
+                    <div id="bangla-display" class="ipa-text" lang="bn" data-placeholder="উচ্চারণ ও বাংলা অর্থ"></div>
+                </div>
+            </section>
+
+            <section class="quick-strip" aria-label="Quick controls">
+                <label class="quick-tile" for="quick-lens">
+                    <div class="quick-info">
+                        <strong>Ctrl + Select Popup</strong>
+                        <small>Hold Ctrl &amp; select text or paragraph anywhere</small>
+                    </div>
+                    <input type="checkbox" id="quick-lens" class="toggle-switch">
+                </label>
+                <label class="quick-tile" for="quick-autostart">
+                    <div class="quick-info">
+                        <strong>Start with Windows</strong>
+                        <small>Auto-start in tray on sign-in</small>
+                    </div>
+                    <input type="checkbox" id="quick-autostart" class="toggle-switch">
+                </label>
+            </section>
+
+            <section class="history-container">
+                <div class="history-header">
+                    <span class="history-label">Recent Lookups</span>
+                    <button id="btn-clear-history" class="btn-clear-history" type="button">Clear</button>
+                </div>
+                <div id="history-list" class="history-list"></div>
+            </section>
+        </main>
+
+        <footer class="app-footer">
+            <div class="footer-hints">
+                <span class="hint-chip"><kbd>Ctrl+Shift+L</kbd> Show</span>
+                <span class="hint-chip"><kbd>Ctrl+Shift+G</kbd> Capture</span>
+            </div>
+            <div class="footer-brand">
+                <span class="app-footer-text">Developed by</span>
+                <a id="btn-ansnew" class="app-footer-link" href="https://inside.ansnew.com/" title="Visit ANSNEW TECH. website">ANSNEW TECH.</a>
+            </div>
+        </footer>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal">
+        <div class="modal-content settings-content">
+            <div class="settings-head">
+                <div class="settings-title-wrap">
+                    <h2>Settings</h2>
+                    <span class="settings-subtitle">Preferences &amp; Windows integration</span>
+                </div>
+                <button type="button" class="close" aria-label="Close Settings">&times;</button>
+            </div>
+
+            <div class="settings-layout">
+                <nav class="settings-nav" aria-label="Settings categories">
+                    <button type="button" class="settings-tab is-active" data-tab="startup">Startup &amp; App</button>
+                    <button type="button" class="settings-tab" data-tab="lens">Ctrl + Select</button>
+                    <button type="button" class="settings-tab" data-tab="speech">Voice &amp; TTS</button>
+                    <button type="button" class="settings-tab" data-tab="practice">Practice</button>
+                    <button type="button" class="settings-tab" data-tab="display">Display &amp; Copy</button>
+                </nav>
+
+                <div class="settings-body">
+                    <div class="settings-pane is-active" data-pane="startup">
+                        <div class="settings-group startup-highlight">
+                            <div class="group-title-row">
+                                <h3>Windows Auto-Startup</h3>
+                                <span id="startup-status-badge" class="status-badge is-on">Enabled</span>
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-launch-login">
+                                    <span>Start automatically with Windows</span>
+                                    <small>Launch LingoLearn in the background when you sign in to Windows (uncheck to disable)</small>
+                                </label>
+                                <input type="checkbox" id="setting-launch-login" class="toggle-switch">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-start-minimized">
+                                    <span>Start minimised in system tray</span>
+                                    <small>Keep the main window hidden at sign-in so Ctrl+Select works silently</small>
+                                </label>
+                                <input type="checkbox" id="setting-start-minimized" class="toggle-switch">
+                            </div>
+                        </div>
+
+                        <div class="settings-group">
+                            <h3>Window &amp; Appearance</h3>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-minimize-tray">
+                                    <span>Minimise &amp; close to tray</span>
+                                    <small>Keep running in the tray instead of quitting</small>
+                                </label>
+                                <input type="checkbox" id="setting-minimize-tray" class="toggle-switch">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-app-theme">
+                                    <span>App theme</span>
+                                    <small>Colour theme for the main window</small>
+                                </label>
+                                <select id="setting-app-theme" class="setting-select">
+                                    <option value="auto">Auto (system)</option>
+                                    <option value="light">Light</option>
+                                    <option value="dark">Dark</option>
+                                </select>
+                            </div>
+                            <div class="setting-hint">Show the main window any time with <b>Ctrl+Shift+L</b>.</div>
+                        </div>
+                    </div>
+
+                    <div class="settings-pane" data-pane="lens">
+                        <div class="settings-group">
+                            <h3>Translate Popup</h3>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-lens">
+                                    <span>Popup on Ctrl + text selection</span>
+                                    <small>Hold Ctrl while selecting text or a paragraph to show the translate screen</small>
+                                </label>
+                                <input type="checkbox" id="setting-lens" class="toggle-switch">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-lens-copy">
+                                    <span>Popup on copy</span>
+                                    <small>Also show the translate screen when you copy text (Ctrl+C)</small>
+                                </label>
+                                <input type="checkbox" id="setting-lens-copy" class="toggle-switch">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-lens-dict">
+                                    <span>Show dictionary meanings</span>
+                                    <small>List parts of speech and alternate meanings</small>
+                                </label>
+                                <input type="checkbox" id="setting-lens-dict" class="toggle-switch">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-lens-position">
+                                    <span>Popup position</span>
+                                    <small>Where the translate screen appears</small>
+                                </label>
+                                <select id="setting-lens-position" class="setting-select">
+                                    <option value="cursor">Near cursor</option>
+                                    <option value="center">Top centre</option>
+                                </select>
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-lens-theme">
+                                    <span>Popup theme</span>
+                                    <small>Colour scheme for the translate popup</small>
+                                </label>
+                                <select id="setting-lens-theme" class="setting-select">
+                                    <option value="auto">Auto (system)</option>
+                                    <option value="light">Light</option>
+                                    <option value="dark">Dark</option>
+                                </select>
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-lens-max">
+                                    <span>Max selection length</span>
+                                    <small>Longer selections are trimmed</small>
+                                </label>
+                                <input type="number" id="setting-lens-max" min="50" max="1500" step="50" class="setting-number">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-lens-autohide">
+                                    <span>Auto-hide after</span>
+                                    <small>Seconds the popup stays (0 = never)</small>
+                                </label>
+                                <input type="number" id="setting-lens-autohide" min="0" max="120" step="1" class="setting-number">
+                            </div>
+                            <div class="setting-hint">Manual capture: <b>Ctrl+Shift+G</b> · selections are never stored.</div>
+                        </div>
+                    </div>
+
+                    <div class="settings-pane" data-pane="speech">
+                        <div class="settings-group">
+                            <h3>Text-to-Speech</h3>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-tts-enabled">
+                                    <span>Voice output</span>
+                                    <small>Master switch for all speech</small>
+                                </label>
+                                <input type="checkbox" id="setting-tts-enabled" class="toggle-switch">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-auto-speak">
+                                    <span>Auto-speak</span>
+                                    <small>Speak automatically when text arrives</small>
+                                </label>
+                                <input type="checkbox" id="setting-auto-speak" class="toggle-switch">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-speak-selection">
+                                    <span>Speak on Ctrl + selection popup</span>
+                                    <small>Auto-speak when the popup opens via Ctrl + selection</small>
+                                </label>
+                                <input type="checkbox" id="setting-speak-selection" class="toggle-switch">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-speak-copy">
+                                    <span>Speak on copy popup</span>
+                                    <small>Auto-speak when text is copied</small>
+                                </label>
+                                <input type="checkbox" id="setting-speak-copy" class="toggle-switch">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-lens-speaktarget">
+                                    <span>Speak which text</span>
+                                    <small>Source text or its Bangla meaning</small>
+                                </label>
+                                <select id="setting-lens-speaktarget" class="setting-select">
+                                    <option value="source">Selected text</option>
+                                    <option value="translation">Bangla meaning</option>
+                                </select>
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-rate">
+                                    <span>Speech rate</span>
+                                    <small id="rate-value">1.0</small>
+                                </label>
+                                <input type="range" id="setting-rate" min="0.1" max="3" step="0.1" class="setting-range">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-volume">
+                                    <span>Volume</span>
+                                    <small id="volume-value">1.0</small>
+                                </label>
+                                <input type="range" id="setting-volume" min="0" max="1" step="0.1" class="setting-range">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-voice">
+                                    <span>Voice</span>
+                                    <small>System voice used for playback</small>
+                                </label>
+                                <select id="setting-voice" class="setting-select wide"></select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="settings-pane" data-pane="practice">
+                        <div class="settings-group">
+                            <h3>Speaking Practice</h3>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-practice-sensitivity">
+                                    <span>Recognition sensitivity</span>
+                                    <small>How forgiving word matching is for your accent</small>
+                                </label>
+                                <select id="setting-practice-sensitivity" class="setting-select">
+                                    <option value="lenient">Lenient — best for strong accents</option>
+                                    <option value="normal">Normal — balanced</option>
+                                    <option value="strict">Strict — must match closely</option>
+                                </select>
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-practice-model">
+                                    <span>Speech model size</span>
+                                    <small>Bigger is more accurate but slower to load</small>
+                                </label>
+                                <select id="setting-practice-model" class="setting-select">
+                                    <option value="small">Small — most accurate</option>
+                                    <option value="base">Base — balanced</option>
+                                    <option value="tiny">Tiny — fastest</option>
+                                </select>
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-practice-prompt">
+                                    <span>Use lesson text as speech hint</span>
+                                    <small>Greatly improves accuracy when reading aloud</small>
+                                </label>
+                                <input type="checkbox" id="setting-practice-prompt" class="toggle-switch">
+                            </div>
+                            <div class="setting-hint">Open practice from the top bar. Settings apply the next time you tap Speak.</div>
+                        </div>
+                    </div>
+
+                    <div class="settings-pane" data-pane="display">
+                        <div class="settings-group">
+                            <h3>Main Window Display</h3>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-show-ipa">
+                                    <span>Show IPA pronunciation</span>
+                                    <small>Phonetic transcription in the main window</small>
+                                </label>
+                                <input type="checkbox" id="setting-show-ipa" class="toggle-switch">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-show-bangla">
+                                    <span>Show Bangla meaning</span>
+                                    <small>Bangla translation in the main window</small>
+                                </label>
+                                <input type="checkbox" id="setting-show-bangla" class="toggle-switch">
+                            </div>
+                        </div>
+
+                        <div class="settings-group">
+                            <h3>Clipboard</h3>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-clipboard">
+                                    <span>Monitor clipboard</span>
+                                    <small>Detect copied text in the background</small>
+                                </label>
+                                <input type="checkbox" id="setting-clipboard" class="toggle-switch">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="settings-foot">
+                <span class="settings-stat">Dictionary loaded: <span id="dict-stat">Loading…</span></span>
+                <div class="settings-foot-actions">
+                    <button id="btn-reset-settings" class="btn-secondary" type="button">Reset</button>
+                    <button id="btn-save-settings" class="btn-speak" type="button">Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- About Modal -->
+    <div id="about-modal" class="modal">
+        <div class="modal-content about-content">
+            <div class="about-banner">
+                <span id="about-version" class="about-version">v2.1.0</span>
+                <button type="button" class="close close-about" aria-label="Close">&times;</button>
+            </div>
+            <div class="about-profile">
+                <img src="../../asset/github_profile.png" alt="Md. Yamin Hossain" class="about-dev-photo">
+                <strong class="about-dev-name">Md. Yamin Hossain</strong>
+                <span class="about-dev-role">Sr. Software Engineer</span>
+                <span class="about-dev-location">Dhaka, Bangladesh</span>
+                <p class="about-bio">Software Engineer focused on scalable systems, infrastructure automation, and intuitive user experiences.</p>
+            </div>
+            <div class="about-links">
+                <p class="about-links-label">Profile Links</p>
+                <a href="https://github.com/needyamin" data-url="https://github.com/needyamin">GitHub <span>github.com/needyamin</span></a>
+                <a href="https://needyamin.github.io" data-url="https://needyamin.github.io">Website <span>needyamin.github.io</span></a>
+                <a href="https://orcid.org/0009-0009-1184-6005" data-url="https://orcid.org/0009-0009-1184-6005">ORCID <span>0009-0009-1184-6005</span></a>
+                <a href="https://facebook.com/needyaminofficial" data-url="https://facebook.com/needyaminofficial">Facebook <span>needyaminofficial</span></a>
+            </div>
+        </div>
+    </div>
+
+    <script src="renderer.js"></script>
+</body>
+
+</html>

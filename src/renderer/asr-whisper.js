@@ -1,4 +1,4 @@
-import { pipeline, env } from '../node_modules/@huggingface/transformers/dist/transformers.web.js';
+import { pipeline, env } from '../../node_modules/@huggingface/transformers/dist/transformers.web.js';
 
 let transcriber = null;
 let loadPromise = null;

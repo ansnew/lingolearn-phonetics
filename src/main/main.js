@@ -83,16 +83,17 @@ function registerGlobalShortcuts() {
 // Default settings
 const defaultSettings = {
     ttsEnabled: true,
-    clipboardMonitoring: true,
+    clipboardMonitoring: false,
     autoSpeak: true,
     speechRate: 1.0,
     voiceName: null,
     volume: 1.0,
     showIpa: true,
     showBangla: true,
+    appTheme: 'auto',
     // Popup (translate screen / Lens) controls
     lensEnabled: true,
-    lensOnCopy: true,
+    lensOnCopy: false,
     lensSpeakTarget: 'source',
     lensTheme: 'auto',
     lensMaxSelection: 600,
@@ -101,7 +102,7 @@ const defaultSettings = {
     lensPosition: 'cursor',
     // Per-source speak controls
     speakOnSelection: true,
-    speakOnCopy: true,
+    speakOnCopy: false,
     // Behaviour toggles
     minimizeToTray: true,
     launchAtLogin: true,
@@ -110,18 +111,57 @@ const defaultSettings = {
     practiceSensitivity: 'normal',
     practiceModel: 'small',
     practiceUsePrompt: true,
-    maxHistory: 50
+    maxHistory: 50,
+    settingsVersion: 2
 };
 
 // Initialize settings
 if (!store.has('ttsEnabled')) {
     store.set(defaultSettings);
+} else if ((Number(store.get('settingsVersion', 0)) || 0) < 2) {
+    store.set({
+        lensEnabled: true,
+        lensOnCopy: false,
+        speakOnSelection: true,
+        speakOnCopy: false,
+        clipboardMonitoring: false,
+        settingsVersion: 2
+    });
+}
+
+const AUTOSTART_ARG = '--autostart';
+
+function getLoginItemOptions(enabled) {
+    const open = { openAtLogin: !!enabled };
+    if (process.platform === 'win32' && !process.windowsStore) {
+        open.path = process.execPath;
+        open.args = app.isPackaged ? [AUTOSTART_ARG] : [path.resolve(app.getAppPath()), AUTOSTART_ARG];
+    } else if (process.platform === 'darwin') {
+        open.openAsHidden = store.get('startMinimized', true) !== false;
+    } else if (process.platform === 'linux') {
+        open.path = process.execPath;
+    }
+    return open;
+}
+
+function removeLegacyStartupShortcut() {
+    if (process.platform !== 'win32') return;
+    const appData = process.env.APPDATA || '';
+    if (!appData) return;
+    const lnk = path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'LingoLearn Phonetics.lnk');
+    try {
+        if (fs.existsSync(lnk)) fs.unlinkSync(lnk);
+    } catch (_) {}
 }
 
 // Was this run launched automatically at sign-in?
 function launchedAtLogin() {
+    if (process.argv.includes(AUTOSTART_ARG)) return true;
     try {
-        return app.getLoginItemSettings().wasOpenedAtLogin === true;
+        const opts = (process.platform === 'win32' && !process.windowsStore)
+            ? getLoginItemOptions(true)
+            : undefined;
+        return app.getLoginItemSettings(opts).wasOpenedAtLogin === true;
     } catch (_) {
         // Not available on every platform; treat as a normal launch.
         return false;
@@ -131,15 +171,11 @@ function launchedAtLogin() {
 // Turn "start with Windows/macOS login" on or off to match the setting.
 function applyLaunchAtLogin(enabled) {
     try {
-        // openAsHidden is Windows-only; macOS uses open at login instead.
-        const open = { openAtLogin: !!enabled };
-        if (process.platform === 'win32') {
-            open.openAsHidden = store.get('startMinimized', true) !== false;
+        if (process.platform === 'win32' && !process.windowsStore) {
+            try { app.setLoginItemSettings({ openAtLogin: false }); } catch (_) {}
+            if (!enabled) removeLegacyStartupShortcut();
         }
-        if (process.platform === 'linux') {
-            open.path = process.execPath;
-        }
-        app.setLoginItemSettings(open);
+        app.setLoginItemSettings(getLoginItemOptions(!!enabled));
     } catch (err) {
         console.warn('Could not update startup setting:', err && err.message);
     }
@@ -154,13 +190,14 @@ function createWindow() {
     // shows it once it is ready.
     const silent = launchedAtLogin() && store.get('startMinimized', true) !== false;
     mainWindow = new BrowserWindow({
-        width: 700,
+        width: 740,
         height: 840,
-        minWidth: 460,
-        minHeight: 540,
+        minWidth: 500,
+        minHeight: 580,
+        backgroundColor: '#f3f5fa',
         show: false,
         resizable: true,
-        icon: path.join(__dirname, '../asset/icon.png'),
+        icon: path.join(__dirname, '../../asset/icon.png'),
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             nodeIntegration: false,
@@ -170,7 +207,7 @@ function createWindow() {
         autoHideMenuBar: false
     });
 
-    mainWindow.loadFile(path.join(__dirname, 'index.html'));
+    mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
 
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {
         shell.openExternal(url);
@@ -282,9 +319,9 @@ function openPracticeWindow() {
         height: 760,
         minWidth: 460,
         minHeight: 540,
-        backgroundColor: '#ffffff',
+        backgroundColor: '#f3f5fa',
         title: 'English Practice',
-        icon: path.join(__dirname, '../asset/icon.png'),
+        icon: path.join(__dirname, '../../asset/icon.png'),
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             nodeIntegration: false,
@@ -295,7 +332,7 @@ function openPracticeWindow() {
     });
 
     practiceWindow.setMenu(null);
-    practiceWindow.loadFile(path.join(__dirname, 'practice.html'));
+    practiceWindow.loadFile(path.join(__dirname, '../renderer/practice.html'));
 
     practiceWindow.webContents.setWindowOpenHandler(({ url }) => {
         shell.openExternal(url);
@@ -309,7 +346,7 @@ function openPracticeWindow() {
 }
 
 function getAsrScriptPath() {
-    const fromSrc = path.join(__dirname, 'windows-asr.ps1');
+    const fromSrc = path.join(__dirname, '../native/windows-asr.ps1');
     if (fromSrc.includes(`${path.sep}app.asar${path.sep}`) || fromSrc.includes('/app.asar/')) {
         return fromSrc.replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`)
             .replace('/app.asar/', '/app.asar.unpacked/');
@@ -424,7 +461,7 @@ function createLensWindow() {
         }
     });
     lensWindow.setAlwaysOnTop(true, 'screen-saver');
-    lensWindow.loadFile(path.join(__dirname, 'lens.html'));
+    lensWindow.loadFile(path.join(__dirname, '../renderer/lens.html'));
     lensWindow.on('blur', () => {
         if (lensWindow && !lensWindow.isDestroyed() && lensWindow.isVisible()) {
             hideLensWindow();
@@ -530,7 +567,7 @@ function showLensWindow(point) {
 }
 
 function getLensScriptPath() {
-    const fromSrc = path.join(__dirname, 'capture-selection.ps1');
+    const fromSrc = path.join(__dirname, '../native/capture-selection.ps1');
     if (fromSrc.includes(`${path.sep}app.asar${path.sep}`) || fromSrc.includes('/app.asar/')) {
         return fromSrc.replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`)
             .replace('/app.asar/', '/app.asar.unpacked/');
@@ -539,7 +576,7 @@ function getLensScriptPath() {
 }
 
 function getLensWatcherPath() {
-    const fromSrc = path.join(__dirname, 'selection-watch.ps1');
+    const fromSrc = path.join(__dirname, '../native/selection-watch.ps1');
     if (fromSrc.includes(`${path.sep}app.asar${path.sep}`) || fromSrc.includes('/app.asar/')) {
         return fromSrc.replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`)
             .replace('/app.asar/', '/app.asar.unpacked/');
@@ -645,7 +682,7 @@ function handleWatcherLine(line) {
         lensWatcherRestarts = 0;
         sendWatcherCommand('HOSTPID:' + process.pid);
         sendWatcherCommand('AUTO:' + (store.get('lensEnabled', true) ? '1' : '0'));
-        console.log('[Lens] selection watcher ready. Select text anywhere to translate.');
+        console.log('[Lens] selection watcher ready. Hold Ctrl and select text to translate.');
         return;
     }
     let payload = null;
@@ -850,7 +887,7 @@ async function showLens(rawText, point, source) {
     // Whether the popup should auto-speak for this trigger, per the user's
     // per-source speak settings.
     const speakOnShow = source === 'copy'
-        ? store.get('speakOnCopy', true) !== false
+        ? store.get('speakOnCopy', false) === true
         : store.get('speakOnSelection', true) !== false;
     lensWindow.webContents.send('lens-payload', {
         text: handled,
@@ -865,15 +902,61 @@ async function showLens(rawText, point, source) {
     showLensWindow(point);
 }
 
-function createTray() {
-    const iconPath = path.join(__dirname, '../asset/icon.png');
-    tray = new Tray(iconPath);
-    const contextMenu = Menu.buildFromTemplate([
-        { label: 'Show', accelerator: 'Ctrl+Shift+L', click: () => showMainWindow() },
+function notifySettingsChanged() {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('settings-changed', store.store);
+    }
+}
+
+function buildTrayMenu() {
+    return Menu.buildFromTemplate([
+        { label: 'Show LingoLearn', accelerator: 'Ctrl+Shift+L', click: () => showMainWindow() },
+        { label: 'English Practice', click: () => openPracticeWindow() },
+        { type: 'separator' },
+        {
+            label: 'Ctrl + Select Popup',
+            type: 'checkbox',
+            checked: store.get('lensEnabled', true) !== false,
+            click: (item) => {
+                store.set('lensEnabled', !!item.checked);
+                sendWatcherCommand('AUTO:' + (item.checked ? '1' : '0'));
+                notifySettingsChanged();
+                refreshTrayMenu();
+            }
+        },
+        {
+            label: 'Start with Windows',
+            type: 'checkbox',
+            checked: store.get('launchAtLogin', true) !== false,
+            click: (item) => {
+                store.set('launchAtLogin', !!item.checked);
+                syncLaunchAtLogin();
+                notifySettingsChanged();
+                refreshTrayMenu();
+            }
+        },
+        { type: 'separator' },
+        {
+            label: 'Settings…',
+            click: () => {
+                showMainWindow();
+                sendToMain('show-settings');
+            }
+        },
         { label: 'Quit', click: () => { app.isQuitting = true; app.quit(); } }
     ]);
+}
+
+function refreshTrayMenu() {
+    if (!tray || tray.isDestroyed()) return;
+    tray.setContextMenu(buildTrayMenu());
+}
+
+function createTray() {
+    const iconPath = path.join(__dirname, '../../asset/icon.png');
+    tray = new Tray(iconPath);
     tray.setToolTip('LingoLearn Phonetics  (Ctrl+Shift+L)');
-    tray.setContextMenu(contextMenu);
+    refreshTrayMenu();
 
     tray.on('double-click', () => {
         showMainWindow();
@@ -903,7 +986,7 @@ function startClipboardMonitor() {
     if (clipboardInterval) clearInterval(clipboardInterval);
 
     clipboardInterval = setInterval(() => {
-        if (!store.get('clipboardMonitoring')) return;
+        if (!store.get('clipboardMonitoring', false)) return;
         if (lensCaptureInFlight) {
             lastClipboardText = clipboard.readText();
             return;
@@ -922,7 +1005,7 @@ function startClipboardMonitor() {
             if (mainWindow && !mainWindow.isDestroyed()) {
                 mainWindow.webContents.send('clipboard-update', text.trim());
             }
-            if (store.get('lensOnCopy', true)) {
+            if (store.get('lensOnCopy', false)) {
                 const copied = text.trim();
                 requestCursorPoint().then((point) => {
                     showLens(copied, point, 'copy');
@@ -980,10 +1063,13 @@ ipcMain.handle('set-setting', (event, key, value) => {
     }
     if (key === 'lensEnabled') {
         sendWatcherCommand('AUTO:' + (value ? '1' : '0'));
+        refreshTrayMenu();
     }
     if (key === 'launchAtLogin' || key === 'startMinimized') {
         syncLaunchAtLogin();
+        if (key === 'launchAtLogin') refreshTrayMenu();
     }
+    notifySettingsChanged();
 });
 ipcMain.handle('get-ipa-dict', async () => updater.readMaterial('cmudict-0.7b-ipa.txt'));
 ipcMain.handle('get-bangla-dict', async () => {
@@ -1034,7 +1120,7 @@ ipcMain.handle('open-external', (_, url) => {
 });
 ipcMain.handle('open-practice', () => openPracticeWindow());
 ipcMain.handle('get-ort-wasm-dir', () => {
-    const dir = path.join(__dirname, '../node_modules/onnxruntime-web/dist');
+    const dir = path.join(__dirname, '../../node_modules/onnxruntime-web/dist');
     const unpacked = String(dir)
         .replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`)
         .replace('/app.asar/', '/app.asar.unpacked/');

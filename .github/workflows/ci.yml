@@ -1,0 +1,64 @@
+name: CI Cross-Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  crosscheck:
+    name: Cross-Check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run full cross-check suite
+        run: node tests/ci-check.js
+
+  verify-store-tiles:
+    name: Verify Microsoft Store Tile Assets
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Pillow
+        run: python -m pip install --upgrade pillow
+
+      - name: Generate and verify Store tile dimensions
+        run: |
+          python scripts/make-store-tiles.py asset/icon.png /tmp/store-tiles | tee /tmp/tiles.log
+          if grep -q "MISMATCH" /tmp/tiles.log; then
+            echo "Store tile dimension mismatch detected!"
+            exit 1
+          fi
+          for f in StoreLogo.png Square44x44Logo.png Square71x71Logo.png Square150x150Logo.png Wide310x150Logo.png SplashScreen.png; do
+            test -s "/tmp/store-tiles/$f"
+          done

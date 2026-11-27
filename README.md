@@ -13,11 +13,11 @@ Desktop app for English pronunciation and translation. Look up a word to hear it
 - **Speak** — system TTS for any word or phrase
 - **IPA** — phonetic transcription (CMU Pronouncing Dictionary)
 - **Bangla** — English-to-Bangla meanings (`asset/E2Bdatabase.json`)
-- **Lens** — select or copy text in any app and a translate popup appears where you are
+- **Lens** — hold **Ctrl** while selecting text or a paragraph in any app and a translate popup appears and speaks automatically
 - **English Practice** — read a lesson; the app listens and marks each word
 - **Clipboard** — optional speak / IPA when you copy text
 - **History** — recent lookups; rate, volume, and voice in Settings
-- **Tray** — closing the window hides to the tray; **Ctrl+Shift+L** brings the main window back
+- **Tray & Auto-start** — starts with Windows by default (toggleable anytime from the home screen, **Settings → Startup & App**, or the tray menu); closing hides to the tray and **Ctrl+Shift+L** brings the window back
 - **Materials update** — IPA, Bangla dictionary, and practice lessons refresh in the background from GitHub
 
 ## English Practice
@@ -33,15 +33,13 @@ Speech recognition runs **on your PC** (Whisper). No Google speech API is requir
 
 ## Lens (translate anywhere)
 
-Select or copy text in **any** application and a small translate popup appears — you do
-not have to switch back to LingoLearn. It shows the Bangla meaning and IPA, and can
-speak the word.
+Hold **Ctrl** while selecting text or a paragraph (drag, double-click, or triple-click) in **any** application and a small translate popup appears and speaks automatically — you do not have to switch back to LingoLearn. It shows the Bangla meaning and IPA, and pronounces the selection.
 
 - **Ctrl+Shift+G** captures the current selection manually.
-- Works on both selection and copy by default, and appears near the cursor.
+- Triggered only on **Ctrl + selection** by default (plain selections and `Ctrl+C` copies will not auto-open or auto-speak unless **Popup on copy** / **Speak on copy popup** is enabled in Settings), and appears near the cursor.
 - Auto-hides after 20 seconds; selections are never stored or sent anywhere. Lookups run
   locally against the bundled dictionaries.
-- Everything is adjustable under **Settings → Translate Popup** — popup on selection,
+- Everything is adjustable under **Settings → Translate Popup** — popup on Ctrl + selection,
   popup on copy, dictionary meanings, position (near cursor or top centre), theme
   (auto / light / dark), max selection length, and auto-hide delay.
 
@@ -171,8 +169,33 @@ as a new app rather than an update.
 
 ## Release checklist
 
+### Automated CI & Release (GitHub Actions)
+
+- **CI Cross-Check** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): runs `node tests/ci-check.js` on Windows, Ubuntu, and macOS (syntax, bundled dictionary/asset integrity, offline Lens engine, DOM ID parity, alignment & DOM QA tests, packaging/Store config parity, PowerShell hook smoke test, and Microsoft Store tile dimensions).
+- **Multi-Platform Release** ([`.github/workflows/release.yml`](.github/workflows/release.yml)): triggered by pushing a `vX.Y.Z` tag matching `package.json` `version` (or manually via **Run workflow**). Runs the cross-check gate first, then builds and publishes:
+  - Windows NSIS installer `.exe` + `latest.yml`, Portable `.exe`, Inno Setup `.exe`, and Microsoft Store `.msix`
+  - Linux `.AppImage`, `.deb`, and `.tar.gz`
+  - macOS `.dmg` and `.zip` (`arm64` + `x64`)
+  - `SHA256SUMS.txt`
+
+### Manual local release
+
 1. Bump `version` in `package.json`.
-2. `npm test` — alignment and DOM suites must pass.
+2. `npm run ci:check` — runs all cross-checks, alignment, and DOM suites.
+
+## Project structure
+
+```text
+├── .github/workflows/   # CI cross-check & multi-platform release workflows
+├── asset/               # Dictionaries, IPA lexicon, practice lessons, icons
+├── installer/           # Inno Setup script & Microsoft Store identity config
+├── scripts/             # Build & packaging helpers (NSIS, Inno, MSIX, Linux Docker)
+├── src/
+│   ├── main/            # Electron main process, preload, auto-updater, Lens engine
+│   ├── renderer/        # Main window, Lens popup & English Practice UI
+│   └── native/          # Windows PowerShell hooks & speech helpers
+└── tests/               # Cross-check runner & practice alignment/DOM QA suites
+```
 3. `npm run dist` — Windows installer + portable.
 4. `npm run dist:msix` — Store package. Confirm the manifest version is one step above
    what is live in Partner Center.

@@ -16,8 +16,8 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const practiceFile = path.join(__dirname, '..', 'src', 'practice.js');
-const htmlFile = path.join(__dirname, '..', 'src', 'practice.html');
+const practiceFile = path.join(__dirname, '..', 'src', 'renderer', 'practice.js');
+const htmlFile = path.join(__dirname, '..', 'src', 'renderer', 'practice.html');
 const html = fs.readFileSync(htmlFile, 'utf8');
 const source = fs.readFileSync(practiceFile, 'utf8');
 

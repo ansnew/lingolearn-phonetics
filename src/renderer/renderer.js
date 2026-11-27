@@ -1,15 +1,27 @@
 const textInput = document.getElementById('text-input');
 const btnSpeak = document.getElementById('btn-speak');
+const btnSpeakLabel = document.getElementById('btn-speak-label');
 const btnStop = document.getElementById('btn-stop');
 const btnClear = document.getElementById('btn-clear');
 const ipaDisplay = document.getElementById('ipa-display');
 const banglaDisplay = document.getElementById('bangla-display');
+const btnCopyIpa = document.getElementById('btn-copy-ipa');
+const btnCopyBangla = document.getElementById('btn-copy-bangla');
 const btnSettings = document.getElementById('btn-settings');
 const btnAnsnew = document.getElementById('btn-ansnew');
+const btnTheme = document.getElementById('btn-theme');
+const menubarLensPill = document.getElementById('menubar-lens-pill');
 const settingsModal = document.getElementById('settings-modal');
 const closeModal = document.querySelector('#settings-modal .close');
 const btnSaveSettings = document.getElementById('btn-save-settings');
 const btnResetSettings = document.getElementById('btn-reset-settings');
+
+// Quick Home Toggles
+const quickLens = document.getElementById('quick-lens');
+const quickAutostart = document.getElementById('quick-autostart');
+const startupStatusBadge = document.getElementById('startup-status-badge');
+const historyList = document.getElementById('history-list');
+const btnClearHistory = document.getElementById('btn-clear-history');
 
 // Settings Elements
 const settingTtsEnabled = document.getElementById('setting-tts-enabled');
@@ -27,6 +39,7 @@ const settingShowBangla = document.getElementById('setting-show-bangla');
 const settingMinimizeTray = document.getElementById('setting-minimize-tray');
 const settingLaunchLogin = document.getElementById('setting-launch-login');
 const settingStartMinimized = document.getElementById('setting-start-minimized');
+const settingAppTheme = document.getElementById('setting-app-theme');
 const settingPracticeSensitivity = document.getElementById('setting-practice-sensitivity');
 const settingPracticeModel = document.getElementById('setting-practice-model');
 const settingPracticePrompt = document.getElementById('setting-practice-prompt');
@@ -39,12 +52,16 @@ const settingLensMax = document.getElementById('setting-lens-max');
 const settingLensAutoHide = document.getElementById('setting-lens-autohide');
 const settingLensPosition = document.getElementById('setting-lens-position');
 
+const RECENT_STORAGE_KEY = 'll_recent_lookups';
+const STARTER_WORDS = ['pronunciation', 'serendipity', 'ubiquitous', 'eloquent'];
+
 let settings = {};
 let ipaDict = new Map();
 let banglaDict = new Map();
 let voices = [];
 let dictionarySize = 0;
 let banglaDictSize = 0;
+let previewTimer = null;
 
 const CUSTOM_IPA = {
     "yamin": "jɑːˈmiːn",
@@ -56,10 +73,19 @@ async function init() {
     settings = await window.electronAPI.getSettings();
     updateSettingsUI();
 
+    try {
+        const ver = await window.electronAPI.getAppVersion?.();
+        const verEl = document.getElementById('about-version');
+        if (ver && verEl) verEl.textContent = `v${ver}`;
+    } catch (_) {}
+
     const dictContent = await window.electronAPI.getIpaDict();
     if (dictContent) parseIpaDict(dictContent);
     const banglaContent = await window.electronAPI.getBanglaDict();
     if (banglaContent) parseBanglaDict(banglaContent);
+
+    updateSettingsUI();
+    renderHistory();
 
     populateVoices();
     if (speechSynthesis.onvoiceschanged !== undefined) {
@@ -69,12 +95,20 @@ async function init() {
     setupEventListeners();
 }
 
+function applyAppTheme(theme) {
+    const valid = ['auto', 'light', 'dark'].includes(theme) ? theme : 'auto';
+    document.documentElement.dataset.theme = valid;
+    if (btnTheme) {
+        const label = valid === 'auto' ? 'Auto' : valid === 'dark' ? 'Dark' : 'Light';
+        btnTheme.title = `Theme: ${label} (click to switch)`;
+    }
+}
+
 function parseIpaDict(content) {
     const lines = content.split('\n');
     for (const line of lines) {
         const trimmed = line.trim();
         if (trimmed && !trimmed.startsWith(';;;')) {
-            // Split on the first sequence of whitespace
             const match = trimmed.match(/^(\S+)\s+(.+)$/);
             if (match) {
                 ipaDict.set(match[1].toLowerCase(), match[2]);
@@ -82,7 +116,6 @@ function parseIpaDict(content) {
         }
     }
     dictionarySize = ipaDict.size;
-    console.log(`Loaded ${dictionarySize} words`);
 }
 
 function addBanglaMeaning(word, meaning) {
@@ -106,7 +139,6 @@ function parseBanglaDict(content) {
                     addBanglaMeaning(row && row.en, row && row.bn);
                 }
                 banglaDictSize = banglaDict.size;
-                console.log(`Loaded Bangla ${banglaDictSize} words`);
                 return;
             }
         } catch (e) {
@@ -120,7 +152,6 @@ function parseBanglaDict(content) {
         if (parts.length >= 2) addBanglaMeaning(parts[0], parts[1]);
     }
     banglaDictSize = banglaDict.size;
-    console.log(`Loaded Bangla ${banglaDictSize} words`);
 }
 
 function populateVoices() {
@@ -147,29 +178,46 @@ function populateVoices() {
     settingVoice.selectedIndex = selectedIndex;
 }
 
+function syncStartupBadge(enabled) {
+    if (!startupStatusBadge) return;
+    startupStatusBadge.textContent = enabled ? 'Enabled' : 'Off';
+    startupStatusBadge.classList.toggle('is-on', Boolean(enabled));
+}
+
+function syncLensPill(enabled) {
+    if (!menubarLensPill) return;
+    menubarLensPill.classList.toggle('is-off', !enabled);
+    menubarLensPill.title = enabled
+        ? 'Ctrl + Select active: hold Ctrl and select text anywhere'
+        : 'Ctrl + Select paused';
+}
+
 function updateSettingsUI() {
     settingTtsEnabled.checked = settings.ttsEnabled !== false;
     settingAutoSpeak.checked = settings.autoSpeak !== false;
     settingSpeakSelection.checked = settings.speakOnSelection !== false;
-    settingSpeakCopy.checked = settings.speakOnCopy !== false;
+    settingSpeakCopy.checked = settings.speakOnCopy === true;
     settingRate.value = settings.speechRate || 1.0;
     settingRateValue.textContent = settings.speechRate || 1.0;
     settingVolume.value = settings.volume != null ? settings.volume : 1.0;
     settingVolumeValue.textContent = settings.volume != null ? settings.volume : 1.0;
     settingVoice.value = settings.voiceName || '';
-    settingClipboard.checked = settings.clipboardMonitoring !== false;
+    settingClipboard.checked = settings.clipboardMonitoring === true;
     settingShowIpa.checked = settings.showIpa !== false;
     settingShowBangla.checked = settings.showBangla !== false;
     settingMinimizeTray.checked = settings.minimizeToTray !== false;
     settingLaunchLogin.checked = settings.launchAtLogin !== false;
     settingStartMinimized.checked = settings.startMinimized !== false;
+    if (settingAppTheme) {
+        settingAppTheme.value = ['auto', 'light', 'dark'].includes(settings.appTheme) ? settings.appTheme : 'auto';
+    }
     settingPracticeSensitivity.value = ['lenient', 'normal', 'strict'].includes(settings.practiceSensitivity)
         ? settings.practiceSensitivity : 'normal';
     settingPracticeModel.value = ['small', 'base', 'tiny'].includes(settings.practiceModel)
         ? settings.practiceModel : 'small';
     settingPracticePrompt.checked = settings.practiceUsePrompt !== false;
     settingLens.checked = settings.lensEnabled !== false;
-    settingLensCopy.checked = settings.lensOnCopy !== false;
+    settingLensCopy.checked = settings.lensOnCopy === true;
     settingLensDict.checked = settings.lensShowDictionary !== false;
     settingLensSpeakTarget.value = settings.lensSpeakTarget === 'translation' ? 'translation' : 'source';
     settingLensTheme.value = ['auto', 'light', 'dark'].includes(settings.lensTheme) ? settings.lensTheme : 'auto';
@@ -177,13 +225,18 @@ function updateSettingsUI() {
     settingLensAutoHide.value = settings.lensAutoHideSeconds != null ? settings.lensAutoHideSeconds : 20;
     settingLensPosition.value = settings.lensPosition === 'center' ? 'center' : 'cursor';
 
+    if (quickLens) quickLens.checked = settings.lensEnabled !== false;
+    if (quickAutostart) quickAutostart.checked = settings.launchAtLogin !== false;
+    syncStartupBadge(settings.launchAtLogin !== false);
+    syncLensPill(settings.lensEnabled !== false);
+    applyAppTheme(settings.appTheme || 'auto');
+
     applyDisplaySettings();
 
     const statEl = document.getElementById('dict-stat');
     if (statEl) statEl.textContent = `IPA: ${dictionarySize.toLocaleString()} · Bangla: ${banglaDictSize.toLocaleString()}`;
 }
 
-// Show/hide the IPA and Bangla blocks in the main window per settings.
 function applyDisplaySettings() {
     const ipaContainer = document.querySelector('.ipa-container');
     const banglaContainer = document.querySelector('.bangla-container');
@@ -206,6 +259,7 @@ function collectSettingsFromUI() {
         minimizeToTray: settingMinimizeTray.checked,
         launchAtLogin: settingLaunchLogin.checked,
         startMinimized: settingStartMinimized.checked,
+        appTheme: settingAppTheme && ['auto', 'light', 'dark'].includes(settingAppTheme.value) ? settingAppTheme.value : 'auto',
         practiceSensitivity: settingPracticeSensitivity.value,
         practiceModel: settingPracticeModel.value,
         practiceUsePrompt: settingPracticePrompt.checked,
@@ -228,8 +282,8 @@ function saveSettingsFromUI() {
         window.electronAPI.setSetting(key, value);
     }
 
-    applyDisplaySettings();
-    settingsModal.style.display = "none";
+    updateSettingsUI();
+    settingsModal.style.display = 'none';
 }
 
 function speak(text) {
@@ -245,16 +299,13 @@ function speak(text) {
     }
 
     utterance.rate = settings.speechRate || 1.0;
-    utterance.volume = settings.volume || 1.0;
+    utterance.volume = settings.volume != null ? settings.volume : 1.0;
 
-    btnSpeak.textContent = "🔊 Speaking...";
+    if (btnSpeakLabel) btnSpeakLabel.textContent = 'Speaking…';
     btnSpeak.classList.add('speaking');
-    btnStop.style.display = 'inline-block';
+    btnStop.style.display = 'inline-flex';
 
-    utterance.onend = () => {
-        resetSpeakButton();
-    };
-
+    utterance.onend = () => resetSpeakButton();
     utterance.onerror = (e) => {
         console.error('Speech error', e);
         resetSpeakButton();
@@ -264,45 +315,35 @@ function speak(text) {
 }
 
 function resetSpeakButton() {
-    btnSpeak.textContent = "🔊 Speak";
+    if (btnSpeakLabel) btnSpeakLabel.textContent = 'Speak';
     btnSpeak.classList.remove('speaking');
     btnStop.style.display = 'none';
 }
 
 function getIpa(text) {
-    if (!settings.showIpa) return '';
+    if (settings.showIpa === false) return '';
 
     const lower = text.toLowerCase().trim();
+    if (!lower) return '';
     if (CUSTOM_IPA[lower]) return CUSTOM_IPA[lower];
 
     if (ipaDict.has(lower)) return ipaDict.get(lower);
-    // Clean punctuation for lookup
     const cleanWord = (w) => w.toLowerCase().replace(/[^a-z']/g, '');
 
     if (lower.includes(' ')) {
         const words = lower.split(/\s+/);
         const ipas = words.map(w => {
-            // 1. Try Custom
             if (CUSTOM_IPA[w]) return CUSTOM_IPA[w];
-
-            // 2. Try Exact Match (e.g. "3-d")
             if (ipaDict.has(w)) return ipaDict.get(w);
-
-            // 3. Try Cleaned Match (e.g. "hello." -> "hello")
             const cleaned = cleanWord(w);
             if (cleaned && cleaned !== w) {
                 if (CUSTOM_IPA[cleaned]) return CUSTOM_IPA[cleaned];
                 if (ipaDict.has(cleaned)) return ipaDict.get(cleaned);
             }
-
             return w;
         });
-        return ipas.join('   '); // Use wider spacing for separation
+        return ipas.join('   ');
     }
-
-    // Single word lookup (same logic)
-    if (CUSTOM_IPA[lower]) return CUSTOM_IPA[lower];
-    if (ipaDict.has(lower)) return ipaDict.get(lower);
 
     const cleaned = cleanWord(lower);
     if (cleaned && cleaned !== lower && ipaDict.has(cleaned)) return ipaDict.get(cleaned);
@@ -312,6 +353,7 @@ function getIpa(text) {
 
 function getBangla(text) {
     const lower = text.toLowerCase().trim();
+    if (!lower) return '';
     const cleanWord = (w) => w.toLowerCase().replace(/[^a-z']/g, '');
     if (lower.includes(' ')) {
         const words = lower.split(/\s+/);
@@ -326,26 +368,126 @@ function getBangla(text) {
     return arr && arr.length ? arr.join(', ') : '';
 }
 
-function handleInput(text) {
-    if (!text) return;
-
-    const ipa = getIpa(text);
-    ipaDisplay.textContent = ipa;
-    if (ipa === '(Not found)') {
-        ipaDisplay.classList.add('ipa-error');
-    } else {
+function renderResults(text) {
+    const trimmed = String(text || '').trim();
+    if (!trimmed) {
+        ipaDisplay.textContent = '';
         ipaDisplay.classList.remove('ipa-error');
+        banglaDisplay.textContent = '';
+        return;
     }
-    banglaDisplay.textContent = getBangla(text);
 
-    speak(text);
+    const ipa = getIpa(trimmed);
+    ipaDisplay.textContent = ipa;
+    ipaDisplay.classList.toggle('ipa-error', ipa === '(Not found)');
+    banglaDisplay.textContent = getBangla(trimmed);
+}
+
+function loadHistory() {
+    try {
+        const raw = localStorage.getItem(RECENT_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.filter((w) => typeof w === 'string' && w.trim()) : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+function saveHistory(list) {
+    try {
+        localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(list));
+    } catch (_) {}
+}
+
+function pushHistory(word) {
+    const clean = String(word || '').replace(/\s+/g, ' ').trim();
+    if (!clean || clean.length > 80) return;
+    const max = Number(settings.maxHistory) || 20;
+    const list = loadHistory().filter((item) => item.toLowerCase() !== clean.toLowerCase());
+    list.unshift(clean);
+    saveHistory(list.slice(0, Math.min(20, max)));
+    renderHistory();
+}
+
+function renderHistory() {
+    if (!historyList) return;
+    historyList.textContent = '';
+    const items = loadHistory();
+    const isStarter = items.length === 0;
+    const displayList = isStarter ? STARTER_WORDS : items;
+
+    for (const word of displayList) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'history-chip' + (isStarter ? ' is-starter' : '');
+        const label = document.createElement('span');
+        label.textContent = word;
+        btn.appendChild(label);
+
+        const ipa = getIpa(word);
+        if (ipa && ipa !== '(Not found)' && !word.includes(' ')) {
+            const ipaSpan = document.createElement('span');
+            ipaSpan.className = 'history-chip-ipa';
+            ipaSpan.textContent = `/${ipa}/`;
+            btn.appendChild(ipaSpan);
+        }
+
+        btn.addEventListener('click', () => {
+            textInput.value = word;
+            handleInput(word);
+        });
+        historyList.appendChild(btn);
+    }
+}
+
+function handleInput(text) {
+    const trimmed = String(text || '').trim();
+    if (!trimmed) return;
+    renderResults(trimmed);
+    pushHistory(trimmed);
+    speak(trimmed);
+}
+
+function copyWithFeedback(button, value) {
+    const text = String(value || '').trim();
+    if (!text || text === '(Not found)') return;
+    navigator.clipboard.writeText(text).then(() => {
+        const label = button.querySelector('span');
+        const prev = label ? label.textContent : '';
+        button.classList.add('is-copied');
+        if (label) label.textContent = 'Copied';
+        setTimeout(() => {
+            button.classList.remove('is-copied');
+            if (label) label.textContent = prev || 'Copy';
+        }, 1200);
+    }).catch(() => {});
+}
+
+function setupSettingsTabs() {
+    const tabs = [...document.querySelectorAll('.settings-tab')];
+    const panes = [...document.querySelectorAll('.settings-pane')];
+    tabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+            const target = tab.dataset.tab;
+            tabs.forEach((t) => t.classList.toggle('is-active', t === tab));
+            panes.forEach((p) => p.classList.toggle('is-active', p.dataset.pane === target));
+        });
+    });
 }
 
 function setupEventListeners() {
+    setupSettingsTabs();
+
     btnSpeak.onclick = () => handleInput(textInput.value);
+
+    textInput.addEventListener('input', () => {
+        clearTimeout(previewTimer);
+        previewTimer = setTimeout(() => renderResults(textInput.value), 140);
+    });
 
     textInput.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') {
+            clearTimeout(previewTimer);
             handleInput(textInput.value);
         }
     });
@@ -357,15 +499,65 @@ function setupEventListeners() {
 
     btnClear.onclick = () => {
         textInput.value = '';
-        ipaDisplay.textContent = '';
-        banglaDisplay.textContent = '';
+        renderResults('');
         textInput.focus();
     };
+
+    if (btnCopyIpa) {
+        btnCopyIpa.addEventListener('click', () => copyWithFeedback(btnCopyIpa, ipaDisplay.textContent));
+    }
+    if (btnCopyBangla) {
+        btnCopyBangla.addEventListener('click', () => copyWithFeedback(btnCopyBangla, banglaDisplay.textContent));
+    }
+
+    if (quickLens) {
+        quickLens.addEventListener('change', () => {
+            const val = quickLens.checked;
+            settings.lensEnabled = val;
+            settingLens.checked = val;
+            syncLensPill(val);
+            window.electronAPI.setSetting('lensEnabled', val);
+        });
+    }
+
+    if (quickAutostart) {
+        quickAutostart.addEventListener('change', () => {
+            const val = quickAutostart.checked;
+            settings.launchAtLogin = val;
+            settingLaunchLogin.checked = val;
+            syncStartupBadge(val);
+            window.electronAPI.setSetting('launchAtLogin', val);
+        });
+    }
+
+    if (settingLaunchLogin) {
+        settingLaunchLogin.addEventListener('change', () => {
+            syncStartupBadge(settingLaunchLogin.checked);
+        });
+    }
+
+    if (btnTheme) {
+        btnTheme.addEventListener('click', () => {
+            const order = ['auto', 'light', 'dark'];
+            const current = order.includes(settings.appTheme) ? settings.appTheme : 'auto';
+            const next = order[(order.indexOf(current) + 1) % order.length];
+            settings.appTheme = next;
+            if (settingAppTheme) settingAppTheme.value = next;
+            applyAppTheme(next);
+            window.electronAPI.setSetting('appTheme', next);
+        });
+    }
+
+    if (btnClearHistory) {
+        btnClearHistory.addEventListener('click', () => {
+            saveHistory([]);
+            renderHistory();
+        });
+    }
 
     const btnPractice = document.getElementById('btn-practice');
     if (btnPractice) btnPractice.onclick = () => window.electronAPI.openPractice();
 
-    // Footer attribution link - open in the system browser, never in-app.
     if (btnAnsnew) {
         btnAnsnew.onclick = (event) => {
             event.preventDefault();
@@ -375,23 +567,23 @@ function setupEventListeners() {
 
     btnSettings.onclick = () => {
         updateSettingsUI();
-        settingsModal.style.display = "block";
+        settingsModal.style.display = 'block';
     };
-    closeModal.onclick = () => settingsModal.style.display = "none";
-    // window.onclick moved to bottom
+    closeModal.onclick = () => settingsModal.style.display = 'none';
 
     btnSaveSettings.onclick = saveSettingsFromUI;
     if (btnResetSettings) {
         btnResetSettings.onclick = async () => {
             const defaults = {
-                ttsEnabled: true, autoSpeak: true, speakOnSelection: true, speakOnCopy: true,
+                ttsEnabled: true, autoSpeak: true, speakOnSelection: true, speakOnCopy: false,
                 speechRate: 1.0, voiceName: null, volume: 1.0,
-                clipboardMonitoring: true, showIpa: true, showBangla: true, minimizeToTray: true,
-                launchAtLogin: true, startMinimized: true,
-                lensEnabled: true, lensOnCopy: true, lensShowDictionary: true,
+                clipboardMonitoring: false, showIpa: true, showBangla: true, minimizeToTray: true,
+                launchAtLogin: true, startMinimized: true, appTheme: 'auto',
+                lensEnabled: true, lensOnCopy: false, lensShowDictionary: true,
                 lensSpeakTarget: 'source', lensTheme: 'auto', lensMaxSelection: 600,
                 lensAutoHideSeconds: 20, lensPosition: 'cursor',
-                practiceSensitivity: 'normal', practiceModel: 'small', practiceUsePrompt: true
+                practiceSensitivity: 'normal', practiceModel: 'small', practiceUsePrompt: true,
+                settingsVersion: 2
             };
             for (const [key, value] of Object.entries(defaults)) {
                 settings[key] = value;
@@ -404,28 +596,31 @@ function setupEventListeners() {
     settingRate.oninput = () => settingRateValue.textContent = settingRate.value;
     settingVolume.oninput = () => settingVolumeValue.textContent = settingVolume.value;
 
+    window.electronAPI.onSettingsChanged?.((fresh) => {
+        if (!fresh) return;
+        settings = { ...settings, ...fresh };
+        updateSettingsUI();
+    });
+
     window.electronAPI.onClipboardUpdate((text) => {
         if (settings.clipboardMonitoring) {
             textInput.value = text;
-            const ipa = getIpa(text);
-            ipaDisplay.textContent = ipa;
-            if (ipa === '(Not found)') {
-                ipaDisplay.classList.add('ipa-error');
-            } else {
-                ipaDisplay.classList.remove('ipa-error');
-            }
-            banglaDisplay.textContent = getBangla(text);
+            renderResults(text);
 
-            if (settings.autoSpeak) {
+            if (settings.autoSpeak && settings.speakOnCopy === true && settings.lensOnCopy !== true) {
                 speak(text);
             }
         }
     });
 
+    window.electronAPI.onClearHistory?.(() => {
+        saveHistory([]);
+        renderHistory();
+    });
+
     window.electronAPI.onClearEntry(() => {
         textInput.value = '';
-        ipaDisplay.textContent = '';
-        banglaDisplay.textContent = '';
+        renderResults('');
     });
 
     window.electronAPI.onCopyIpa(() => {
@@ -439,15 +634,15 @@ function setupEventListeners() {
     });
 
     window.electronAPI.onShowSettings?.(() => {
+        updateSettingsUI();
         settingsModal.style.display = 'block';
     });
 
-    // About Modal Logic
     const aboutModal = document.getElementById('about-modal');
     const closeAbout = document.querySelector('.close-about');
 
     function closeAboutModal() {
-        aboutModal.style.display = "none";
+        aboutModal.style.display = 'none';
     }
 
     if (closeAbout) closeAbout.onclick = closeAboutModal;
@@ -458,18 +653,17 @@ function setupEventListeners() {
         });
     });
 
-    // Window click to close modals
     window.onclick = (event) => {
         if (event.target == settingsModal) {
-            settingsModal.style.display = "none";
+            settingsModal.style.display = 'none';
         }
         if (event.target == aboutModal) {
-            aboutModal.style.display = "none";
+            aboutModal.style.display = 'none';
         }
     };
 
     window.electronAPI.onShowAbout(() => {
-        aboutModal.style.display = "block";
+        aboutModal.style.display = 'block';
     });
 
     window.electronAPI.onDictsUpdated?.(async () => {
@@ -481,6 +675,7 @@ function setupEventListeners() {
             const banglaContent = await window.electronAPI.getBanglaDict();
             if (banglaContent) parseBanglaDict(banglaContent);
             updateSettingsUI();
+            renderHistory();
         }, 250);
     });
 
@@ -534,7 +729,10 @@ function setupAppMenu() {
 function runMenuAction(action) {
     if (action === 'clear') btnClear.click();
     else if (action === 'practice') window.electronAPI.openPractice();
-    else if (action === 'settings') settingsModal.style.display = 'block';
+    else if (action === 'settings') {
+        updateSettingsUI();
+        settingsModal.style.display = 'block';
+    }
     else if (action === 'exit') window.electronAPI.quitApp();
     else if (action === 'zoomIn') window.electronAPI.setZoom('in');
     else if (action === 'zoomOut') window.electronAPI.setZoom('out');
