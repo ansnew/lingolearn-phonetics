@@ -1,6 +1,6 @@
 {
   "name": "lingo-learn",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "LingoLearn - Pronunciation & Dictionary",
   "main": "src/main/main.js",
   "scripts": {
