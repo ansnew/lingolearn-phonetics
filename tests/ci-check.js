@@ -226,6 +226,12 @@ function checkPackagingConfig(pkg, store) {
     const asarUnpack = Array.isArray(build.asarUnpack) ? build.asarUnpack : [];
 
     assert(win.signAndEditExecutable === false, 'win.signAndEditExecutable is false (rcedit icon hook safety)');
+    const linux = build.linux || {};
+    const authorStr = typeof pkg.author === 'string' ? pkg.author : ((pkg.author && pkg.author.email) || '');
+    assert(/@/.test(authorStr) || /@/.test(String(linux.maintainer || '')),
+        'package.json author or build.linux.maintainer includes an email (required for .deb)');
+    assert(/^https?:\/\//.test(String(pkg.homepage || '')),
+        'package.json homepage is a valid URL (required for .deb)');
     for (const ps1 of ['src/native/windows-asr.ps1', 'src/native/capture-selection.ps1', 'src/native/selection-watch.ps1']) {
         assert(asarUnpack.includes(ps1), `build.asarUnpack includes ${ps1}`);
         assert(fs.existsSync(path.join(ROOT, ps1)), `${ps1} exists`);

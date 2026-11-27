@@ -147,7 +147,12 @@ jobs:
       - name: Build Linux AppImage, deb, and tar.gz
         run: |
           mkdir -p release-out
-          npx electron-builder --linux AppImage deb tar.gz --x64 --publish never
+          LINUX_ICON="asset/icon.png"
+          if command -v convert >/dev/null 2>&1; then
+            convert asset/icon.png -background none -gravity center -resize 512x512 -extent 512x512 /tmp/linux-icon.png
+            LINUX_ICON="/tmp/linux-icon.png"
+          fi
+          npx electron-builder --linux AppImage deb tar.gz --x64 --config.linux.icon="$LINUX_ICON" --publish never
           ls -la dist/
           cp dist/*.AppImage release-out/
           cp dist/*.deb release-out/
