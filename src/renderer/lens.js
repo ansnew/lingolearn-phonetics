@@ -169,7 +169,7 @@ async function render(payload) {
         await window.electronAPI.resizeLens(document.documentElement.scrollHeight);
     } catch (_) {}
 
-    const settings = await window.electronAPI.getSettings();
+    const settings = payload.ttsSettings || await window.electronAPI.getSettings();
     const speakOnShow = payload.speakOnShow !== false;
     if (settings && settings.autoSpeak && settings.ttsEnabled && currentSpeakText && speakOnShow) {
         speak(currentSpeakText, settings, currentPreferBangla);

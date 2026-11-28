@@ -279,7 +279,7 @@ function checkWindowsScripts() {
 
     const watchPath = path.join(ROOT, 'src', 'native', 'selection-watch.ps1');
     const smoke = spawnSync('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', watchPath], {
-        input: 'AUTO:1\nPING\nQUIT\n',
+        input: 'AUTO:1\nMOD:alt\nMOD:ctrl+shift\nMOD:f2\nMOD:alt+q\nMOD:ctrl+shift+a\nMOD:q+w+e\nMOD:none\nMOD:ctrl\nTRIGGER:hold\nTRIGGER:after\nTRIGGER:both\nPING\nQUIT\n',
         encoding: 'utf8',
         timeout: 15000
     });
@@ -294,8 +294,24 @@ function checkWindowsScripts() {
 
     assert(smoke.status === 0, 'selection-watch.ps1 exited cleanly on QUIT', `exit=${smoke.status} err=${smoke.stderr}`);
     assert(lines.includes('READY'), 'selection-watch.ps1 emitted READY');
-    assert(decoded.some((m) => m.hook === true), 'selection-watch.ps1 installed WH_MOUSE_LL hook');
-    assert(decoded.some((m) => m.pong === true), 'selection-watch.ps1 responded to PING');
+    assert(decoded.some((m) => m.hook === true && m.kbd === true), 'selection-watch.ps1 installed WH_MOUSE_LL and WH_KEYBOARD_LL hooks');
+    assert(
+        decoded.some((m) => m.mod === 'alt')
+        && decoded.some((m) => m.mod === 'ctrl+shift')
+        && decoded.some((m) => m.mod === 'f2')
+        && decoded.some((m) => m.mod === 'alt+q')
+        && decoded.some((m) => m.mod === 'ctrl+shift+a')
+        && decoded.some((m) => m.mod === 'q+w+e')
+        && decoded.some((m) => m.mod === 'none'),
+        'selection-watch.ps1 accepted 1-, 2-, and 3-key custom MOD:<keys> commands'
+    );
+    assert(
+        decoded.some((m) => m.trigger === 'hold')
+        && decoded.some((m) => m.trigger === 'after')
+        && decoded.some((m) => m.trigger === 'both'),
+        'selection-watch.ps1 accepted TRIGGER:<both|hold|after> commands'
+    );
+    assert(decoded.some((m) => m.pong === true && m.mod === 'ctrl' && m.trigger === 'both'), 'selection-watch.ps1 responded to PING with active modifier & trigger mode');
 }
 
 async function main() {

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, clipboard, shell, session, globalShortcut, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, clipboard, shell, session, globalShortcut, screen, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -39,6 +39,122 @@ let lensLastContentHeight = 0;
 // Last text rendered in the popup. Used to avoid re-popping the same text when
 // the user copies what is already being shown.
 let lastShownLensText = '';
+let lensEngineReadyPromise = null;
+
+const LENS_MODIFIER_ORDER = ['ctrl', 'alt', 'shift', 'win'];
+const LENS_NAMED_TOKENS = new Set([
+    'space', 'tab', 'capslock', 'enter', 'backspace', 'backquote',
+    'minus', 'equal', 'bracketleft', 'bracketright', 'backslash',
+    'semicolon', 'quote', 'comma', 'period', 'slash',
+    'insert', 'delete', 'home', 'end', 'pageup', 'pagedown',
+    'left', 'up', 'right', 'down', 'scrolllock', 'pause', 'contextmenu'
+]);
+const LENS_TOKEN_DISPLAY = {
+    ctrl: 'Ctrl',
+    alt: 'Alt',
+    shift: 'Shift',
+    win: 'Win',
+    space: 'Space',
+    tab: 'Tab',
+    capslock: 'CapsLock',
+    enter: 'Enter',
+    backspace: 'Backspace',
+    backquote: '`',
+    minus: '-',
+    equal: '=',
+    bracketleft: '[',
+    bracketright: ']',
+    backslash: '\\',
+    semicolon: ';',
+    quote: "'",
+    comma: ',',
+    period: '.',
+    slash: '/',
+    insert: 'Ins',
+    delete: 'Del',
+    home: 'Home',
+    end: 'End',
+    pageup: 'PgUp',
+    pagedown: 'PgDn',
+    left: 'Left',
+    up: 'Up',
+    right: 'Right',
+    down: 'Down',
+    scrolllock: 'ScrLk',
+    pause: 'Pause',
+    contextmenu: 'Menu'
+};
+
+function isValidLensKeyToken(tok) {
+    if (!tok) return false;
+    if (/^[a-z0-9]$/.test(tok)) return true;
+    if (/^f([1-9]|1[0-9]|2[0-4])$/.test(tok)) return true;
+    if (/^num[0-9]$/.test(tok)) return true;
+    if (/^vk:([1-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$/.test(tok)) return true;
+    return LENS_NAMED_TOKENS.has(tok);
+}
+
+const VALID_LENS_TRIGGER_MODES = ['both', 'hold', 'after'];
+
+function normalizeLensTriggerMode(value) {
+    const v = String(value || 'both').trim().toLowerCase();
+    return VALID_LENS_TRIGGER_MODES.includes(v) ? v : 'both';
+}
+
+function getLensTriggerMode() {
+    return normalizeLensTriggerMode(store.get('lensTriggerMode', 'both'));
+}
+
+function normalizeLensModifier(value) {
+    const raw = String(value == null ? 'ctrl' : value).trim().toLowerCase();
+    if (!raw || raw === 'none') return 'none';
+    const mods = new Set();
+    const extras = [];
+    let total = 0;
+    for (const part of raw.split('+')) {
+        if (total >= 3) break;
+        const tok = part.trim();
+        if (!tok) continue;
+        if ((tok === 'ctrl' || tok === 'control') && !mods.has('ctrl')) { mods.add('ctrl'); total += 1; }
+        else if ((tok === 'alt' || tok === 'option') && !mods.has('alt')) { mods.add('alt'); total += 1; }
+        else if (tok === 'shift' && !mods.has('shift')) { mods.add('shift'); total += 1; }
+        else if ((tok === 'win' || tok === 'meta' || tok === 'super') && !mods.has('win')) { mods.add('win'); total += 1; }
+        else if (isValidLensKeyToken(tok) && !extras.includes(tok)) {
+            extras.push(tok);
+            total += 1;
+        }
+    }
+    const ordered = LENS_MODIFIER_ORDER.filter((m) => mods.has(m)).concat(extras);
+    return ordered.length ? ordered.join('+') : 'ctrl';
+}
+
+function getLensModifier() {
+    return normalizeLensModifier(store.get('lensModifier', 'ctrl'));
+}
+
+function formatLensToken(tok) {
+    if (LENS_TOKEN_DISPLAY[tok]) return LENS_TOKEN_DISPLAY[tok];
+    if (/^f\d+$/.test(tok)) return tok.toUpperCase();
+    if (/^num\d$/.test(tok)) return 'Num' + tok.slice(3);
+    if (tok.startsWith('vk:')) return 'Key' + tok.slice(3);
+    return tok.length === 1 ? tok.toUpperCase() : tok;
+}
+
+function getLensModifierLabel(mode) {
+    const norm = normalizeLensModifier(mode != null ? mode : getLensModifier());
+    if (norm === 'none') return 'None';
+    return norm.split('+').map(formatLensToken).join(' + ');
+}
+
+function physicalToDipPoint(point) {
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return point;
+    if (process.platform !== 'win32' || typeof screen.screenToDipPoint !== 'function') return point;
+    try {
+        const dip = screen.screenToDipPoint({ x: Math.round(point.x), y: Math.round(point.y) });
+        if (dip && Number.isFinite(dip.x) && Number.isFinite(dip.y)) return dip;
+    } catch (_) {}
+    return point;
+}
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -93,6 +209,8 @@ const defaultSettings = {
     appTheme: 'auto',
     // Popup (translate screen / Lens) controls
     lensEnabled: true,
+    lensModifier: 'ctrl',
+    lensTriggerMode: 'both',
     lensOnCopy: false,
     lensSpeakTarget: 'source',
     lensTheme: 'auto',
@@ -673,6 +791,8 @@ function startLensWatcher() {
     });
 
     sendWatcherCommand('HOSTPID:' + process.pid);
+    sendWatcherCommand('MOD:' + getLensModifier());
+    sendWatcherCommand('TRIGGER:' + getLensTriggerMode());
     sendWatcherCommand('AUTO:' + (store.get('lensEnabled', true) ? '1' : '0'));
 }
 
@@ -680,9 +800,13 @@ function handleWatcherLine(line) {
     if (!line) return;
     if (line === 'READY') {
         lensWatcherRestarts = 0;
+        const mod = getLensModifier();
+        const trig = getLensTriggerMode();
         sendWatcherCommand('HOSTPID:' + process.pid);
+        sendWatcherCommand('MOD:' + mod);
+        sendWatcherCommand('TRIGGER:' + trig);
         sendWatcherCommand('AUTO:' + (store.get('lensEnabled', true) ? '1' : '0'));
-        console.log('[Lens] selection watcher ready. Hold Ctrl and select text to translate.');
+        console.log(`[Lens] selection watcher ready (${mod === 'none' ? 'any selection' : getLensModifierLabel(mod) + ', mode=' + trig}).`);
         return;
     }
     let payload = null;
@@ -691,9 +815,9 @@ function handleWatcherLine(line) {
     } catch (_) {
         return;
     }
-    if (!payload || payload.pong) return;
+    if (!payload || payload.pong || payload.mod !== undefined || payload.trigger !== undefined) return;
     if (payload.pos) {
-        const point = { x: Number(payload.x) || 0, y: Number(payload.y) || 0 };
+        const point = physicalToDipPoint({ x: Number(payload.x) || 0, y: Number(payload.y) || 0 });
         lastCursorPoint = point;
         if (pendingPosRequest) {
             const resolve = pendingPosRequest;
@@ -717,15 +841,16 @@ function handleWatcherLine(line) {
     if (payload.dismiss) {
         if (lensWindow && !lensWindow.isDestroyed() && lensWindow.isVisible()) {
             try {
+                const pt = physicalToDipPoint({ x: Number(payload.x) || 0, y: Number(payload.y) || 0 });
                 const b = lensWindow.getBounds();
-                const inside = payload.x >= b.x && payload.x <= b.x + b.width && payload.y >= b.y && payload.y <= b.y + b.height;
+                const inside = pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height;
                 if (!inside) hideLensWindow();
             } catch (_) {}
         }
         return;
     }
     if (payload.ok && typeof payload.text === 'string' && payload.text.trim()) {
-        const point = { x: Number(payload.x) || 0, y: Number(payload.y) || 0 };
+        const point = physicalToDipPoint({ x: Number(payload.x) || 0, y: Number(payload.y) || 0 });
         if (isPointInsideOwnWindows(point)) return;
         // Mark this text as handled synchronously: the watcher's own Ctrl+C can
         // make the clipboard monitor race to "copy" the very same text, and we
@@ -737,7 +862,7 @@ function handleWatcherLine(line) {
 
 function isPointInsideOwnWindows(point) {
     for (const win of BrowserWindow.getAllWindows()) {
-        if (!win || win.isDestroyed() || !win.isVisible()) continue;
+        if (!win || win.isDestroyed() || !win.isVisible() || !win.isFocused()) continue;
         // The popup itself must never count: a selection ending near the popup
         // would otherwise be silently dropped, which looks like "selection
         // sometimes does nothing".
@@ -878,6 +1003,7 @@ async function showLens(rawText, point, source) {
 
     let result;
     try {
+        if (lensEngineReadyPromise) await lensEngineReadyPromise;
         result = await lensEngine.translate(handled, 'bn');
     } catch (err) {
         result = { ok: false, error: String((err && err.message) || err) };
@@ -896,7 +1022,14 @@ async function showLens(rawText, point, source) {
         theme: store.get('lensTheme', 'auto'),
         showDictionary: store.get('lensShowDictionary', true) !== false,
         speakOnShow,
-        speakTarget: store.get('lensSpeakTarget', 'source') === 'translation' ? 'translation' : 'source'
+        speakTarget: store.get('lensSpeakTarget', 'source') === 'translation' ? 'translation' : 'source',
+        ttsSettings: {
+            ttsEnabled: store.get('ttsEnabled', true) !== false,
+            autoSpeak: store.get('autoSpeak', true) !== false,
+            speechRate: store.get('speechRate', 1.0),
+            volume: store.get('volume', 1.0),
+            voiceName: store.get('voiceName', null)
+        }
     });
     lastShownLensText = text;
     showLensWindow(point);
@@ -909,12 +1042,16 @@ function notifySettingsChanged() {
 }
 
 function buildTrayMenu() {
+    const mod = getLensModifier();
+    const trayLensLabel = mod === 'none'
+        ? 'Auto Select Popup'
+        : `${getLensModifierLabel(mod)} + Select Popup`;
     return Menu.buildFromTemplate([
         { label: 'Show LingoLearn', accelerator: 'Ctrl+Shift+L', click: () => showMainWindow() },
         { label: 'English Practice', click: () => openPracticeWindow() },
         { type: 'separator' },
         {
-            label: 'Ctrl + Select Popup',
+            label: trayLensLabel,
             type: 'checkbox',
             checked: store.get('lensEnabled', true) !== false,
             click: (item) => {
@@ -1022,13 +1159,17 @@ app.whenReady().then(() => {
     createTray();
     createLensWindow();
     startLensWatcher();
+    if (process.platform === 'win32' && powerMonitor) {
+        powerMonitor.on('resume', () => sendWatcherCommand('REHOOK'));
+        powerMonitor.on('unlock-screen', () => sendWatcherCommand('REHOOK'));
+    }
     registerGlobalShortcuts();
     startClipboardMonitor();
     updater.startMaterialsSync(store, broadcast);
     if (autoUpdater) updater.setupAppUpdater(autoUpdater, broadcast);
 
     setImmediate(() => {
-        lensEngine.init({ loadMaterial: (name) => updater.readMaterial(name) }).catch((err) => {
+        lensEngineReadyPromise = lensEngine.init({ loadMaterial: (name) => updater.readMaterial(name) }).catch((err) => {
             console.warn('Lens dictionaries failed to load:', err && err.message);
         });
     });
@@ -1057,13 +1198,23 @@ app.on('will-quit', () => {
 
 ipcMain.handle('get-settings', () => store.store);
 ipcMain.handle('set-setting', (event, key, value) => {
-    store.set(key, value);
-    if (key === 'clipboardMonitoring' && value === true) {
+    let storedValue = value;
+    if (key === 'lensModifier') storedValue = normalizeLensModifier(value);
+    else if (key === 'lensTriggerMode') storedValue = normalizeLensTriggerMode(value);
+    store.set(key, storedValue);
+    if (key === 'clipboardMonitoring' && storedValue === true) {
         lastClipboardText = clipboard.readText();
     }
     if (key === 'lensEnabled') {
-        sendWatcherCommand('AUTO:' + (value ? '1' : '0'));
+        sendWatcherCommand('AUTO:' + (storedValue ? '1' : '0'));
         refreshTrayMenu();
+    }
+    if (key === 'lensModifier') {
+        sendWatcherCommand('MOD:' + storedValue);
+        refreshTrayMenu();
+    }
+    if (key === 'lensTriggerMode') {
+        sendWatcherCommand('TRIGGER:' + storedValue);
     }
     if (key === 'launchAtLogin' || key === 'startMinimized') {
         syncLaunchAtLogin();

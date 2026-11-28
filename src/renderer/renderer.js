@@ -11,6 +11,14 @@ const btnSettings = document.getElementById('btn-settings');
 const btnAnsnew = document.getElementById('btn-ansnew');
 const btnTheme = document.getElementById('btn-theme');
 const menubarLensPill = document.getElementById('menubar-lens-pill');
+const menubarLensLabel = document.getElementById('menubar-lens-label');
+const quickLensTitle = document.getElementById('quick-lens-title');
+const quickLensDesc = document.getElementById('quick-lens-desc');
+const settingLensTab = document.getElementById('setting-lens-tab');
+const settingLensTitle = document.getElementById('setting-lens-title');
+const settingLensDesc = document.getElementById('setting-lens-desc');
+const settingSpeakSelectionTitle = document.getElementById('setting-speak-selection-title');
+const settingSpeakSelectionDesc = document.getElementById('setting-speak-selection-desc');
 const settingsModal = document.getElementById('settings-modal');
 const closeModal = document.querySelector('#settings-modal .close');
 const btnSaveSettings = document.getElementById('btn-save-settings');
@@ -44,6 +52,10 @@ const settingPracticeSensitivity = document.getElementById('setting-practice-sen
 const settingPracticeModel = document.getElementById('setting-practice-model');
 const settingPracticePrompt = document.getElementById('setting-practice-prompt');
 const settingLens = document.getElementById('setting-lens');
+const settingLensModifier = document.getElementById('setting-lens-modifier');
+const settingLensTriggerMode = document.getElementById('setting-lens-trigger-mode');
+const btnHotkeyNone = document.getElementById('btn-hotkey-none');
+const btnHotkeyReset = document.getElementById('btn-hotkey-reset');
 const settingLensCopy = document.getElementById('setting-lens-copy');
 const settingLensDict = document.getElementById('setting-lens-dict');
 const settingLensSpeakTarget = document.getElementById('setting-lens-speaktarget');
@@ -184,12 +196,298 @@ function syncStartupBadge(enabled) {
     startupStatusBadge.classList.toggle('is-on', Boolean(enabled));
 }
 
-function syncLensPill(enabled) {
-    if (!menubarLensPill) return;
-    menubarLensPill.classList.toggle('is-off', !enabled);
-    menubarLensPill.title = enabled
-        ? 'Ctrl + Select active: hold Ctrl and select text anywhere'
-        : 'Ctrl + Select paused';
+const LENS_MODIFIER_ORDER = ['ctrl', 'alt', 'shift', 'win'];
+const LENS_NAMED_TOKENS = new Set([
+    'space', 'tab', 'capslock', 'enter', 'backspace', 'backquote',
+    'minus', 'equal', 'bracketleft', 'bracketright', 'backslash',
+    'semicolon', 'quote', 'comma', 'period', 'slash',
+    'insert', 'delete', 'home', 'end', 'pageup', 'pagedown',
+    'left', 'up', 'right', 'down', 'scrolllock', 'pause', 'contextmenu'
+]);
+const LENS_TOKEN_DISPLAY = {
+    ctrl: 'Ctrl',
+    alt: 'Alt',
+    shift: 'Shift',
+    win: 'Win',
+    space: 'Space',
+    tab: 'Tab',
+    capslock: 'CapsLock',
+    enter: 'Enter',
+    backspace: 'Backspace',
+    backquote: '`',
+    minus: '-',
+    equal: '=',
+    bracketleft: '[',
+    bracketright: ']',
+    backslash: '\\',
+    semicolon: ';',
+    quote: "'",
+    comma: ',',
+    period: '.',
+    slash: '/',
+    insert: 'Ins',
+    delete: 'Del',
+    home: 'Home',
+    end: 'End',
+    pageup: 'PgUp',
+    pagedown: 'PgDn',
+    left: 'Left',
+    up: 'Up',
+    right: 'Right',
+    down: 'Down',
+    scrolllock: 'ScrLk',
+    pause: 'Pause',
+    contextmenu: 'Menu'
+};
+const CODE_TO_LENS_TOKEN = {
+    Space: 'space',
+    Tab: 'tab',
+    CapsLock: 'capslock',
+    Enter: 'enter',
+    NumpadEnter: 'enter',
+    Backspace: 'backspace',
+    Backquote: 'backquote',
+    Minus: 'minus',
+    Equal: 'equal',
+    BracketLeft: 'bracketleft',
+    BracketRight: 'bracketright',
+    Backslash: 'backslash',
+    Semicolon: 'semicolon',
+    Quote: 'quote',
+    Comma: 'comma',
+    Period: 'period',
+    Slash: 'slash',
+    Insert: 'insert',
+    Delete: 'delete',
+    Home: 'home',
+    End: 'end',
+    PageUp: 'pageup',
+    PageDown: 'pagedown',
+    ArrowLeft: 'left',
+    ArrowUp: 'up',
+    ArrowRight: 'right',
+    ArrowDown: 'down',
+    ScrollLock: 'scrolllock',
+    Pause: 'pause',
+    ContextMenu: 'contextmenu'
+};
+
+const VALID_LENS_TRIGGER_MODES = ['both', 'hold', 'after'];
+
+let draftLensModifier = 'ctrl';
+let recordingHotkey = false;
+let heldRecordKeys = new Set();
+let peakRecordKeys = [];
+
+function normalizeLensTriggerMode(value) {
+    const v = String(value || 'both').trim().toLowerCase();
+    return VALID_LENS_TRIGGER_MODES.includes(v) ? v : 'both';
+}
+
+function isValidLensKeyToken(tok) {
+    if (!tok) return false;
+    if (/^[a-z0-9]$/.test(tok)) return true;
+    if (/^f([1-9]|1[0-9]|2[0-4])$/.test(tok)) return true;
+    if (/^num[0-9]$/.test(tok)) return true;
+    if (/^vk:([1-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$/.test(tok)) return true;
+    return LENS_NAMED_TOKENS.has(tok);
+}
+
+function normalizeLensModifier(value) {
+    const raw = String(value == null ? 'ctrl' : value).trim().toLowerCase();
+    if (!raw || raw === 'none') return 'none';
+    const mods = new Set();
+    const extras = [];
+    let total = 0;
+    for (const part of raw.split('+')) {
+        if (total >= 3) break;
+        const tok = part.trim();
+        if (!tok) continue;
+        if ((tok === 'ctrl' || tok === 'control') && !mods.has('ctrl')) { mods.add('ctrl'); total += 1; }
+        else if ((tok === 'alt' || tok === 'option') && !mods.has('alt')) { mods.add('alt'); total += 1; }
+        else if (tok === 'shift' && !mods.has('shift')) { mods.add('shift'); total += 1; }
+        else if ((tok === 'win' || tok === 'meta' || tok === 'super') && !mods.has('win')) { mods.add('win'); total += 1; }
+        else if (isValidLensKeyToken(tok) && !extras.includes(tok)) {
+            extras.push(tok);
+            total += 1;
+        }
+    }
+    const ordered = LENS_MODIFIER_ORDER.filter((m) => mods.has(m)).concat(extras);
+    return ordered.length ? ordered.join('+') : 'ctrl';
+}
+
+function formatLensToken(tok) {
+    if (LENS_TOKEN_DISPLAY[tok]) return LENS_TOKEN_DISPLAY[tok];
+    if (/^f\d+$/.test(tok)) return tok.toUpperCase();
+    if (/^num\d$/.test(tok)) return 'Num' + tok.slice(3);
+    if (tok.startsWith('vk:')) return 'Key' + tok.slice(3);
+    return tok.length === 1 ? tok.toUpperCase() : tok;
+}
+
+function formatLensModifier(value, compact = false) {
+    const norm = normalizeLensModifier(value);
+    if (norm === 'none') return 'None';
+    return norm.split('+').map(formatLensToken).join(compact ? '+' : ' + ');
+}
+
+function keyEventToLensToken(event) {
+    const key = String(event.key || '');
+    const code = String(event.code || '');
+    if (key === 'Control' || code === 'ControlLeft' || code === 'ControlRight') return 'ctrl';
+    if (key === 'Alt' || code === 'AltLeft' || code === 'AltRight') return 'alt';
+    if (key === 'Shift' || code === 'ShiftLeft' || code === 'ShiftRight') return 'shift';
+    if (key === 'Meta' || code === 'MetaLeft' || code === 'MetaRight' || code === 'OSLeft' || code === 'OSRight') return 'win';
+    if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+    if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+    if (/^Numpad[0-9]$/.test(code)) return 'num' + code.slice(6);
+    if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code.toLowerCase();
+    if (CODE_TO_LENS_TOKEN[code]) return CODE_TO_LENS_TOKEN[code];
+    if (/^[a-zA-Z0-9]$/.test(key)) return key.toLowerCase();
+    if (Number.isInteger(event.keyCode) && event.keyCode > 0 && event.keyCode < 256) {
+        return 'vk:' + event.keyCode;
+    }
+    return '';
+}
+
+function applyLensModifierNow(value) {
+    const norm = normalizeLensModifier(value);
+    draftLensModifier = norm;
+    settings.lensModifier = norm;
+    updateHotkeyButtonUI();
+    syncLensLabels(settingLens.checked, norm);
+    window.electronAPI.setSetting('lensModifier', norm);
+}
+
+function updateHotkeyButtonUI() {
+    if (!settingLensModifier) return;
+    settingLensModifier.classList.toggle('is-recording', recordingHotkey);
+    if (recordingHotkey) {
+        settingLensModifier.textContent = peakRecordKeys.length
+            ? `${peakRecordKeys.map(formatLensToken).join(' + ')}${peakRecordKeys.length < 3 ? ' …' : ''}`
+            : 'Press 1–3 keys…';
+    } else {
+        const norm = normalizeLensModifier(draftLensModifier);
+        settingLensModifier.textContent = norm === 'none'
+            ? 'None (Any)'
+            : formatLensModifier(norm, false);
+    }
+}
+
+function onRecordKeyDown(event) {
+    if (!recordingHotkey) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (event.key === 'Escape') {
+        stopHotkeyRecording(false);
+        return;
+    }
+
+    const tok = keyEventToLensToken(event);
+    if (!tok) return;
+    heldRecordKeys.add(tok);
+    if (!peakRecordKeys.includes(tok) && peakRecordKeys.length < 3) {
+        peakRecordKeys.push(tok);
+    }
+    updateHotkeyButtonUI();
+    if (peakRecordKeys.length >= 3) {
+        stopHotkeyRecording(true);
+    }
+}
+
+function onRecordKeyUp(event) {
+    if (!recordingHotkey) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const tok = keyEventToLensToken(event);
+    if (tok) heldRecordKeys.delete(tok);
+    if (heldRecordKeys.size === 0 && peakRecordKeys.length > 0) {
+        stopHotkeyRecording(true);
+    }
+}
+
+function onRecordPointerDown(event) {
+    if (!recordingHotkey) return;
+    if (event.target === settingLensModifier) return;
+    stopHotkeyRecording(peakRecordKeys.length > 0);
+}
+
+function startHotkeyRecording() {
+    if (recordingHotkey) return;
+    recordingHotkey = true;
+    heldRecordKeys.clear();
+    peakRecordKeys = [];
+    window.addEventListener('keydown', onRecordKeyDown, true);
+    window.addEventListener('keyup', onRecordKeyUp, true);
+    window.addEventListener('mousedown', onRecordPointerDown, true);
+    updateHotkeyButtonUI();
+}
+
+function stopHotkeyRecording(commit = false) {
+    if (!recordingHotkey) return;
+    recordingHotkey = false;
+    window.removeEventListener('keydown', onRecordKeyDown, true);
+    window.removeEventListener('keyup', onRecordKeyUp, true);
+    window.removeEventListener('mousedown', onRecordPointerDown, true);
+    const captured = peakRecordKeys.slice();
+    heldRecordKeys.clear();
+    peakRecordKeys = [];
+    if (commit && captured.length > 0) {
+        applyLensModifierNow(captured.join('+'));
+    } else {
+        updateHotkeyButtonUI();
+    }
+}
+
+function syncLensLabels(enabled, modifier) {
+    const mod = normalizeLensModifier(modifier != null ? modifier : settings.lensModifier);
+    const shortKey = formatLensModifier(mod, true);
+    const spacedKey = formatLensModifier(mod, false);
+    const isNone = mod === 'none';
+
+    if (menubarLensPill) {
+        menubarLensPill.classList.toggle('is-off', !enabled);
+        menubarLensPill.title = enabled
+            ? (isNone
+                ? 'Auto Select active: select text anywhere to translate & speak'
+                : `${spacedKey} + Select active: hold ${spacedKey} and select text anywhere`)
+            : (isNone ? 'Auto Select paused' : `${spacedKey} + Select paused`);
+    }
+    if (menubarLensLabel) {
+        menubarLensLabel.textContent = isNone ? 'Auto Select' : `${shortKey}+Select`;
+    }
+    if (quickLensTitle) {
+        quickLensTitle.textContent = isNone ? 'Auto Select Popup' : `${spacedKey} + Select Popup`;
+    }
+    if (quickLensDesc) {
+        quickLensDesc.textContent = isNone
+            ? 'Select text or paragraph anywhere to translate'
+            : `Hold ${spacedKey} & select text or paragraph anywhere`;
+    }
+    if (settingLensTab) {
+        settingLensTab.textContent = isNone ? 'Auto Select' : `${spacedKey} + Select`;
+    }
+    if (settingLensTitle) {
+        settingLensTitle.textContent = isNone
+            ? 'Popup on text selection'
+            : `Popup on ${spacedKey} + text selection`;
+    }
+    if (settingLensDesc) {
+        settingLensDesc.textContent = isNone
+            ? 'Select any text or paragraph to show the translate screen'
+            : `Hold ${spacedKey} while selecting text or a paragraph to show the translate screen`;
+    }
+    if (settingSpeakSelectionTitle) {
+        settingSpeakSelectionTitle.textContent = isNone
+            ? 'Speak on selection popup'
+            : `Speak on ${spacedKey} + selection popup`;
+    }
+    if (settingSpeakSelectionDesc) {
+        settingSpeakSelectionDesc.textContent = isNone
+            ? 'Auto-speak when the popup opens on text selection'
+            : `Auto-speak when the popup opens via ${spacedKey} + selection`;
+    }
 }
 
 function updateSettingsUI() {
@@ -217,6 +515,12 @@ function updateSettingsUI() {
         ? settings.practiceModel : 'small';
     settingPracticePrompt.checked = settings.practiceUsePrompt !== false;
     settingLens.checked = settings.lensEnabled !== false;
+    draftLensModifier = normalizeLensModifier(settings.lensModifier);
+    if (recordingHotkey) stopHotkeyRecording(false);
+    updateHotkeyButtonUI();
+    if (settingLensTriggerMode) {
+        settingLensTriggerMode.value = normalizeLensTriggerMode(settings.lensTriggerMode);
+    }
     settingLensCopy.checked = settings.lensOnCopy === true;
     settingLensDict.checked = settings.lensShowDictionary !== false;
     settingLensSpeakTarget.value = settings.lensSpeakTarget === 'translation' ? 'translation' : 'source';
@@ -228,7 +532,7 @@ function updateSettingsUI() {
     if (quickLens) quickLens.checked = settings.lensEnabled !== false;
     if (quickAutostart) quickAutostart.checked = settings.launchAtLogin !== false;
     syncStartupBadge(settings.launchAtLogin !== false);
-    syncLensPill(settings.lensEnabled !== false);
+    syncLensLabels(settings.lensEnabled !== false, settings.lensModifier);
     applyAppTheme(settings.appTheme || 'auto');
 
     applyDisplaySettings();
@@ -264,6 +568,8 @@ function collectSettingsFromUI() {
         practiceModel: settingPracticeModel.value,
         practiceUsePrompt: settingPracticePrompt.checked,
         lensEnabled: settingLens.checked,
+        lensModifier: normalizeLensModifier(draftLensModifier),
+        lensTriggerMode: settingLensTriggerMode ? normalizeLensTriggerMode(settingLensTriggerMode.value) : 'both',
         lensOnCopy: settingLensCopy.checked,
         lensShowDictionary: settingLensDict.checked,
         lensSpeakTarget: settingLensSpeakTarget.value === 'translation' ? 'translation' : 'source',
@@ -515,8 +821,41 @@ function setupEventListeners() {
             const val = quickLens.checked;
             settings.lensEnabled = val;
             settingLens.checked = val;
-            syncLensPill(val);
+            syncLensLabels(val, settings.lensModifier);
             window.electronAPI.setSetting('lensEnabled', val);
+        });
+    }
+
+    if (settingLensModifier) {
+        settingLensModifier.addEventListener('click', (event) => {
+            event.preventDefault();
+            if (recordingHotkey) {
+                stopHotkeyRecording(false);
+                return;
+            }
+            startHotkeyRecording();
+        });
+    }
+
+    if (btnHotkeyNone) {
+        btnHotkeyNone.addEventListener('click', () => {
+            stopHotkeyRecording(false);
+            applyLensModifierNow('none');
+        });
+    }
+
+    if (btnHotkeyReset) {
+        btnHotkeyReset.addEventListener('click', () => {
+            stopHotkeyRecording(false);
+            applyLensModifierNow('ctrl');
+        });
+    }
+
+    if (settingLensTriggerMode) {
+        settingLensTriggerMode.addEventListener('change', () => {
+            const mode = normalizeLensTriggerMode(settingLensTriggerMode.value);
+            settings.lensTriggerMode = mode;
+            window.electronAPI.setSetting('lensTriggerMode', mode);
         });
     }
 
@@ -569,7 +908,10 @@ function setupEventListeners() {
         updateSettingsUI();
         settingsModal.style.display = 'block';
     };
-    closeModal.onclick = () => settingsModal.style.display = 'none';
+    closeModal.onclick = () => {
+        settingsModal.style.display = 'none';
+        updateSettingsUI();
+    };
 
     btnSaveSettings.onclick = saveSettingsFromUI;
     if (btnResetSettings) {
@@ -579,7 +921,7 @@ function setupEventListeners() {
                 speechRate: 1.0, voiceName: null, volume: 1.0,
                 clipboardMonitoring: false, showIpa: true, showBangla: true, minimizeToTray: true,
                 launchAtLogin: true, startMinimized: true, appTheme: 'auto',
-                lensEnabled: true, lensOnCopy: false, lensShowDictionary: true,
+                lensEnabled: true, lensModifier: 'ctrl', lensTriggerMode: 'both', lensOnCopy: false, lensShowDictionary: true,
                 lensSpeakTarget: 'source', lensTheme: 'auto', lensMaxSelection: 600,
                 lensAutoHideSeconds: 20, lensPosition: 'cursor',
                 practiceSensitivity: 'normal', practiceModel: 'small', practiceUsePrompt: true,

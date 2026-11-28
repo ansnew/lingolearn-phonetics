@@ -1,9 +1,9 @@
-# LingoLearn Lens - selection capturer.
-# Saves the current clipboard text, clears the clipboard, sends Ctrl+C to the
-# foreground app, waits briefly for new clipboard text, restores the original
-# clipboard, then prints EXACTLY ONE line: base64(UTF8(JSON)) where JSON is
-# {"ok":true,"text":"..."} on success or {"ok":false} when no selection was
-# captured. Total runtime stays well under 1.5s.
+# LingoLearn Lens - selection capturer (fallback path).
+# Saves the current clipboard text, sends Ctrl+C cleanly via SendInput
+# (releasing any held Alt/Shift/Win modifiers so Ctrl+Shift+G never turns into
+# Ctrl+Shift+C), waits via lock-free GetClipboardSequenceNumber() polling,
+# restores the original clipboard, then prints EXACTLY ONE line:
+# base64(UTF8(JSON)) where JSON is {"ok":true,"text":"..."} or {"ok":false}.
 
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
@@ -12,14 +12,71 @@ Add-Type -AssemblyName System.Windows.Forms
 if (-not ('LL.LLKeys' -as [type])) {
     Add-Type -TypeDefinition @"
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 namespace LL {
     public static class LLKeys {
+        private const uint INPUT_KEYBOARD = 1;
+        private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
+        private const uint KEYEVENTF_KEYUP = 0x0002;
+        private const ushort VK_LSHIFT = 0xA0;
+        private const ushort VK_RSHIFT = 0xA1;
+        private const ushort VK_LCONTROL = 0xA2;
+        private const ushort VK_RCONTROL = 0xA3;
+        private const ushort VK_LMENU = 0xA4;
+        private const ushort VK_RMENU = 0xA5;
+        private const ushort VK_LWIN = 0x5B;
+        private const ushort VK_RWIN = 0x5C;
+        private const ushort VK_C = 0x43;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+        [StructLayout(LayoutKind.Explicit)]
+        private struct INPUTUNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct INPUT { public uint type; public INPUTUNION u; }
+
         [DllImport("user32.dll")]
-        public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
-        public const uint KEYEVENTF_KEYUP = 0x0002;
-        public const byte VK_CONTROL = 0x11;
-        public const byte VK_C = 0x43;
+        public static extern uint GetClipboardSequenceNumber();
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
+        [DllImport("user32.dll")]
+        private static extern uint MapVirtualKey(uint uCode, uint uMapType);
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+        private static bool IsDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+        private static INPUT Make(ushort vk, bool up, bool ext) {
+            INPUT i = new INPUT();
+            i.type = INPUT_KEYBOARD;
+            i.u.ki.wVk = vk;
+            i.u.ki.wScan = (ushort)MapVirtualKey(vk, 0);
+            i.u.ki.dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (ext ? KEYEVENTF_EXTENDEDKEY : 0);
+            return i;
+        }
+        public static void SendCopy() {
+            bool lCtrl = IsDown(VK_LCONTROL), rCtrl = IsDown(VK_RCONTROL);
+            bool pressedCtrl = false;
+            List<INPUT> down = new List<INPUT>(8);
+            if (!lCtrl && !rCtrl) { down.Add(Make(VK_LCONTROL, false, false)); pressedCtrl = true; }
+            if (IsDown(VK_LMENU)) down.Add(Make(VK_LMENU, true, false));
+            if (IsDown(VK_RMENU)) down.Add(Make(VK_RMENU, true, true));
+            if (IsDown(VK_LSHIFT)) down.Add(Make(VK_LSHIFT, true, false));
+            if (IsDown(VK_RSHIFT)) down.Add(Make(VK_RSHIFT, true, true));
+            if (IsDown(VK_LWIN)) down.Add(Make(VK_LWIN, true, true));
+            if (IsDown(VK_RWIN)) down.Add(Make(VK_RWIN, true, true));
+            down.Add(Make(VK_C, false, false));
+            int cb = Marshal.SizeOf(typeof(INPUT));
+            SendInput((uint)down.Count, down.ToArray(), cb);
+            Thread.Sleep(15);
+            List<INPUT> up = new List<INPUT>(2);
+            up.Add(Make(VK_C, true, false));
+            if (pressedCtrl) up.Add(Make(VK_LCONTROL, true, false));
+            SendInput((uint)up.Count, up.ToArray(), cb);
+        }
     }
 }
 "@
@@ -27,57 +84,49 @@ namespace LL {
 
 $original = ''
 try { $original = [string][System.Windows.Forms.Clipboard]::GetText() } catch {}
+$seqBefore = [LL.LLKeys]::GetClipboardSequenceNumber()
+$seqAfterRead = $seqBefore
 
 $success = $false
 $captured = ''
 try {
-    try { [System.Windows.Forms.Clipboard]::Clear() } catch {}
+    [LL.LLKeys]::SendCopy()
 
-    # Simulate Ctrl+C on the foreground window.
-    [LL.LLKeys]::keybd_event([LL.LLKeys]::VK_CONTROL, 0, 0, [UIntPtr]::Zero)
-    [LL.LLKeys]::keybd_event([LL.LLKeys]::VK_C, 0, 0, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 40
-    [LL.LLKeys]::keybd_event([LL.LLKeys]::VK_C, 0, [LL.LLKeys]::KEYEVENTF_KEYUP, [UIntPtr]::Zero)
-    [LL.LLKeys]::keybd_event([LL.LLKeys]::VK_CONTROL, 0, [LL.LLKeys]::KEYEVENTF_KEYUP, [UIntPtr]::Zero)
-
-    # The clipboard was cleared first, so ANY non-empty text that appears is the
-    # selection — including text identical to what was there before.
-    $cleared = -not [string][System.Windows.Forms.Clipboard]::GetText()
-    $resends = 0
+    $resent = $false
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    while ($sw.ElapsedMilliseconds -lt 1200) {
-        Start-Sleep -Milliseconds 30
-        $t = ''
-        try { $t = [string][System.Windows.Forms.Clipboard]::GetText() } catch {}
-        if ($t -and ($cleared -or ($t -ne $original))) {
-            $captured = $t
-            $success = $true
+    while ($sw.ElapsedMilliseconds -lt 650) {
+        Start-Sleep -Milliseconds 10
+        $seqNow = [LL.LLKeys]::GetClipboardSequenceNumber()
+        if ($seqNow -ne $seqBefore) {
+            for ($i = 0; $i -lt 6; $i++) {
+                $t = ''
+                try { $t = [string][System.Windows.Forms.Clipboard]::GetText() } catch {}
+                if ($t) {
+                    $captured = $t
+                    $success = $true
+                    break
+                }
+                Start-Sleep -Milliseconds 8
+            }
+            $seqAfterRead = [LL.LLKeys]::GetClipboardSequenceNumber()
             break
         }
-        if ($resends -eq 0 -and $sw.ElapsedMilliseconds -ge 300) {
-            $resends = 1
-            [LL.LLKeys]::keybd_event([LL.LLKeys]::VK_CONTROL, 0, 0, [UIntPtr]::Zero)
-            [LL.LLKeys]::keybd_event([LL.LLKeys]::VK_C, 0, 0, [UIntPtr]::Zero)
-            Start-Sleep -Milliseconds 35
-            [LL.LLKeys]::keybd_event([LL.LLKeys]::VK_C, 0, [LL.LLKeys]::KEYEVENTF_KEYUP, [UIntPtr]::Zero)
-            [LL.LLKeys]::keybd_event([LL.LLKeys]::VK_CONTROL, 0, [LL.LLKeys]::KEYEVENTF_KEYUP, [UIntPtr]::Zero)
+        if (-not $resent -and $sw.ElapsedMilliseconds -ge 200) {
+            $resent = $true
+            [LL.LLKeys]::SendCopy()
         }
     }
 } catch {
     $success = $false
 } finally {
-    # Restore the previous clipboard only when nothing changed after us. If the
-    # user copied something during the capture window, keep their text.
     try {
-        $after = ''
-        try { $after = [string][System.Windows.Forms.Clipboard]::GetText() } catch {}
-        $changedByUser = $after -and ($after -ne $captured) -and ($after -ne $original)
-        if ($changedByUser) {
-            # Keep the user's fresh copy.
-        } elseif ($original) {
-            [System.Windows.Forms.Clipboard]::SetText($original)
-        } else {
-            try { [System.Windows.Forms.Clipboard]::Clear() } catch {}
+        $seqFinal = [LL.LLKeys]::GetClipboardSequenceNumber()
+        if ($seqFinal -ne $seqBefore -and $seqFinal -eq $seqAfterRead) {
+            if ($original) {
+                [System.Windows.Forms.Clipboard]::SetText($original)
+            } else {
+                try { [System.Windows.Forms.Clipboard]::Clear() } catch {}
+            }
         }
     } catch {}
 }

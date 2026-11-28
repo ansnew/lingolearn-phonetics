@@ -48,7 +48,7 @@
         <div class="menubar-right">
             <span id="menubar-lens-pill" class="menubar-pill" title="Hold Ctrl and select text anywhere to translate &amp; speak">
                 <span class="pill-dot"></span>
-                <span>Ctrl+Select</span>
+                <span id="menubar-lens-label">Ctrl+Select</span>
             </span>
             <button id="btn-theme" class="menubar-icon-btn" type="button" title="Theme: Auto (click to switch)" aria-label="Cycle color theme">
                 <svg class="icon-theme-sun" viewBox="0 0 24 24" aria-hidden="true">
@@ -167,8 +167,8 @@
             <section class="quick-strip" aria-label="Quick controls">
                 <label class="quick-tile" for="quick-lens">
                     <div class="quick-info">
-                        <strong>Ctrl + Select Popup</strong>
-                        <small>Hold Ctrl &amp; select text or paragraph anywhere</small>
+                        <strong id="quick-lens-title">Ctrl + Select Popup</strong>
+                        <small id="quick-lens-desc">Hold Ctrl &amp; select text or paragraph anywhere</small>
                     </div>
                     <input type="checkbox" id="quick-lens" class="toggle-switch">
                 </label>
@@ -216,7 +216,7 @@
             <div class="settings-layout">
                 <nav class="settings-nav" aria-label="Settings categories">
                     <button type="button" class="settings-tab is-active" data-tab="startup">Startup &amp; App</button>
-                    <button type="button" class="settings-tab" data-tab="lens">Ctrl + Select</button>
+                    <button type="button" id="setting-lens-tab" class="settings-tab" data-tab="lens">Ctrl + Select</button>
                     <button type="button" class="settings-tab" data-tab="speech">Voice &amp; TTS</button>
                     <button type="button" class="settings-tab" data-tab="practice">Practice</button>
                     <button type="button" class="settings-tab" data-tab="display">Display &amp; Copy</button>
@@ -274,10 +274,32 @@
                             <h3>Translate Popup</h3>
                             <div class="setting-row">
                                 <label class="setting-label" for="setting-lens">
-                                    <span>Popup on Ctrl + text selection</span>
-                                    <small>Hold Ctrl while selecting text or a paragraph to show the translate screen</small>
+                                    <span id="setting-lens-title">Popup on Ctrl + text selection</span>
+                                    <small id="setting-lens-desc">Hold Ctrl while selecting text or a paragraph to show the translate screen</small>
                                 </label>
                                 <input type="checkbox" id="setting-lens" class="toggle-switch">
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-lens-modifier">
+                                    <span>Selection trigger hotkey</span>
+                                    <small>Click &amp; press any 1, 2, or 3 keys together (Esc cancels)</small>
+                                </label>
+                                <div class="hotkey-recorder">
+                                    <button type="button" id="setting-lens-modifier" class="hotkey-input" title="Click and press any 1, 2, or 3 keys">Ctrl</button>
+                                    <button type="button" id="btn-hotkey-none" class="hotkey-action-btn" title="Trigger on any selection without holding a key">None</button>
+                                    <button type="button" id="btn-hotkey-reset" class="hotkey-action-btn" title="Reset to Ctrl">Reset</button>
+                                </div>
+                            </div>
+                            <div class="setting-row">
+                                <label class="setting-label" for="setting-lens-trigger-mode">
+                                    <span>Trigger order</span>
+                                    <small>Hold hotkey while selecting, press hotkey after selecting, or both</small>
+                                </label>
+                                <select id="setting-lens-trigger-mode" class="setting-select wide">
+                                    <option value="both">Both (Hotkey+Select &amp; Select+Hotkey)</option>
+                                    <option value="hold">Hotkey + Select text only</option>
+                                    <option value="after">Select text + Hotkey only</option>
+                                </select>
                             </div>
                             <div class="setting-row">
                                 <label class="setting-label" for="setting-lens-copy">
@@ -351,8 +373,8 @@
                             </div>
                             <div class="setting-row">
                                 <label class="setting-label" for="setting-speak-selection">
-                                    <span>Speak on Ctrl + selection popup</span>
-                                    <small>Auto-speak when the popup opens via Ctrl + selection</small>
+                                    <span id="setting-speak-selection-title">Speak on Ctrl + selection popup</span>
+                                    <small id="setting-speak-selection-desc">Auto-speak when the popup opens via Ctrl + selection</small>
                                 </label>
                                 <input type="checkbox" id="setting-speak-selection" class="toggle-switch">
                             </div>
@@ -480,7 +502,7 @@
     <div id="about-modal" class="modal">
         <div class="modal-content about-content">
             <div class="about-banner">
-                <span id="about-version" class="about-version">v2.2.1</span>
+                <span id="about-version" class="about-version">v2.3.0</span>
                 <button type="button" class="close close-about" aria-label="Close">&times;</button>
             </div>
             <div class="about-profile">
